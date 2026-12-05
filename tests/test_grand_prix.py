@@ -33,15 +33,33 @@ def fake_fetch(scores):
 
 
 class TestScoring:
-    def test_weekly_pays_the_top_five(self):
-        scores = score_arena("weekly", ranked("A", "b", "c", "d", "e", "f"))
-        assert {u: s.rank_points for u, s in scores.items()} == {"a": 20, "b": 12, "c": 8, "d": 6, "e": 4}
-        assert scores["a"].rank == 1 and scores["a"].team_bonus == 0
+    def test_prize_tables(self):
+        assert gp.WEEKLY_PRIZES == [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+        assert gp.KICKOFF_PRIZES == [30, 22, 18, 15, 12, 10, 8, 6, 4, 2]
+        assert gp.TEAM_BONUS == [5, 3, 2]
+
+    def test_weekly_pays_the_top_ten(self):
+        scores = score_arena("weekly", ranked("A", *[f"p{n}" for n in range(2, 12)]))
+        assert [scores[f"p{n}"].rank_points for n in range(2, 11)] == gp.WEEKLY_PRIZES[1:]
+        assert scores["a"].rank_points == 25 and scores["a"].rank == 1 and scores["a"].team_bonus == 0
+        assert "p11" not in scores                       # 11th place earns nothing
 
     def test_kickoff_pays_the_top_ten(self):
         scores = score_arena("kickoff", ranked(*[f"p{n}" for n in range(1, 13)]), team_payload=[])
         assert [scores[f"p{n}"].rank_points for n in range(1, 11)] == gp.KICKOFF_PRIZES
         assert "p11" not in scores
+
+    def test_midseason_pays_weekly_points_and_the_team_bonus(self):
+        teams = {"t1": "TeamA", "t2": "TeamB", "t3": "TeamC", "far": "TeamD"}
+        results = ranked("star", "t1", "t2", "t3", "far", team={"star": "TeamA", **teams})
+        payload = [{"id": "teama"}, {"id": "teamb"}, {"id": "teamc"}, {"id": "teamd"}]
+        scores = score_arena("midseason", results, payload, played_usernames={"t1", "t2", "t3", "far"})
+        # Weekly rate, not the kickoff rate: 1st earns 25 (kickoff would pay 30), 2nd 18 (not 22).
+        assert (scores["star"].rank_points, scores["star"].team_bonus) == (25, 0)   # never played: no bonus
+        assert (scores["t1"].rank_points, scores["t1"].team_bonus) == (18, 5)
+        assert (scores["t2"].rank_points, scores["t2"].team_bonus) == (15, 3)
+        assert (scores["t3"].rank_points, scores["t3"].team_bonus) == (12, 2)
+        assert (scores["far"].rank_points, scores["far"].team_bonus) == (10, 0)    # 4th team: no bonus
 
     def test_kickoff_team_bonus_needs_a_game_played(self):
         teams = {"t1": "TeamA", "t2": "TeamA", "t3": "TeamB", "far": "TeamC", "solo": "TeamD"}
@@ -60,16 +78,16 @@ class TestScoring:
         assert (scores["star"].rank_points, scores["star"].team_bonus) == (30, 5)
 
     def test_players_who_played_are_listed_with_zero_points(self):
-        results = ranked("a", "b", "c", "d", "e", "sixth", "joined_only")
-        scores = score_arena("weekly", results, played_usernames={"a", "Sixth"})
-        assert (scores["sixth"].rank, scores["sixth"].rank_points, scores["sixth"].arena_score) == (6, 0, 28)
+        results = ranked("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "eleventh", "joined_only")
+        scores = score_arena("weekly", results, played_usernames={"a", "Eleventh"})
+        assert (scores["eleventh"].rank, scores["eleventh"].rank_points, scores["eleventh"].arena_score) == (11, 0, 18)
         assert "joined_only" not in scores              # in the arena but never played a game
         assert scores["a"].arena_score == 38
-        assert scores["b"].rank_points == 12            # prize winners always count
+        assert scores["b"].rank_points == 18            # prize winners always count
 
     def test_duplicate_usernames_count_once(self):
         results = [{"rank": 1, "username": "A", "score": 9}, {"rank": 2, "username": "a", "score": 7}]
-        assert score_arena("weekly", results, played_usernames={"a"})["a"].rank_points == 20
+        assert score_arena("weekly", results, played_usernames={"a"})["a"].rank_points == 25
 
     def test_weekly_ignores_teams(self):
         scores = score_arena("weekly", ranked("a", team={"a": "TeamA"}), [{"id": "teama"}], {"a"})
@@ -84,7 +102,7 @@ class TestScoring:
             gp.extract_team_list("nope")
 
     def test_unknown_kind(self):
-        with pytest.raises(GrandPrixError, match="weekly or kickoff"):
+        with pytest.raises(GrandPrixError, match="weekly, kickoff or midseason"):
             score_arena("blitz", [])
 
     @pytest.mark.parametrize("raw, expected", [
@@ -138,14 +156,26 @@ class TestFetching:
         monkeypatch.setattr(gp, "lichess_get", lambda endpoint, params=None: responses[endpoint])
         scores = gp.fetch_arena_scores("AAAAAAAA", "kickoff")
         assert (scores["x0"].rank_points, scores["x0"].team_bonus) == (30, 0)
-        assert (scores["t1"].rank_points, scores["t1"].team_bonus) == (18, 5)
+        assert (scores["t1"].rank_points, scores["t1"].team_bonus) == (22, 5)
+
+    def test_midseason_fetch_asks_for_team_standings(self, monkeypatch):
+        seen = []
+        responses = {
+            "tournament/AAAAAAAA/results": FakeResponse('{"rank": 1, "username": "T1", "team": "teamA"}\n'),
+            "tournament/AAAAAAAA/teams": FakeResponse(data={"teams": [{"id": "teamA"}]}),
+            "tournament/AAAAAAAA/games": FakeResponse(PGN),
+        }
+        monkeypatch.setattr(gp, "lichess_get", lambda endpoint, params=None: seen.append(endpoint) or responses[endpoint])
+        scores = gp.fetch_arena_scores("AAAAAAAA", "midseason")
+        assert (scores["t1"].rank_points, scores["t1"].team_bonus) == (25, 5)
+        assert "tournament/AAAAAAAA/teams" in seen
 
     def test_weekly_fetch_skips_team_calls(self, monkeypatch):
         seen = []
-        results = "\n".join(f'{{"rank": {n}, "username": "p{n}", "score": {20 - n}}}' for n in range(1, 7))
+        results = "\n".join(f'{{"rank": {n}, "username": "p{n}", "score": {20 - n}}}' for n in range(1, 12))
         responses = {
             "tournament/AAAAAAAA/results": FakeResponse(results),
-            "tournament/AAAAAAAA/games": FakeResponse('[White "p6"]\n[Black "p1"]\n[Result "1-0"]\n\n1. e4 1-0\n'),
+            "tournament/AAAAAAAA/games": FakeResponse('[White "p11"]\n[Black "p1"]\n[Result "1-0"]\n\n1. e4 1-0\n'),
         }
 
         def get(endpoint, params=None):
@@ -154,9 +184,9 @@ class TestFetching:
 
         monkeypatch.setattr(gp, "lichess_get", get)
         scores = gp.fetch_arena_scores("AAAAAAAA", "weekly")
-        assert scores["p1"].rank_points == 20
-        assert (scores["p6"].rank_points, scores["p6"].arena_score) == (0, 14)   # 6th, played: listed
-        assert scores["p5"].rank_points == 4                                     # prize counts without a game
+        assert scores["p1"].rank_points == 25
+        assert (scores["p11"].rank_points, scores["p11"].arena_score) == (0, 9)  # 11th, played: listed
+        assert scores["p10"].rank_points == 1                                    # prize counts without a game
         assert seen == ["tournament/AAAAAAAA/results", "tournament/AAAAAAAA/games"]
 
     @pytest.mark.parametrize("status, message", [
@@ -210,7 +240,7 @@ class TestImport:
 
     @pytest.mark.parametrize("arena_id, kind, when, message", [
         ("bad", "weekly", date(2026, 1, 1), "8-character"),
-        ("AAAAAAAA", "blitz", date(2026, 1, 1), "weekly or kickoff"),
+        ("AAAAAAAA", "blitz", date(2026, 1, 1), "weekly, kickoff or midseason"),
         ("AAAAAAAA", "weekly", None, "date"),
     ])
     def test_validation_happens_before_fetching(self, league, arena_id, kind, when, message):
@@ -339,13 +369,31 @@ class TestGrandPrixPage:
         ({"event_date": "2026-11-06", "kind": "weekly", "arena_id": "nope"}, "8-character"),
         ({"event_date": "", "kind": "weekly", "arena_id": "AAAAAAAA"}, "Enter the arena's date"),
         ({"event_date": "11/6", "kind": "weekly", "arena_id": "AAAAAAAA"}, "isn't a date"),
-        ({"event_date": "2026-11-06", "kind": "blitz", "arena_id": "AAAAAAAA"}, "weekly or kickoff"),
+        ({"event_date": "2026-11-06", "kind": "blitz", "arena_id": "AAAAAAAA"}, "weekly, kickoff or midseason"),
     ])
     def test_bad_input_is_explained(self, league, monkeypatch, form, message):
         t = league.tournament()
         monkeypatch.setattr(gp, "fetch_arena_scores", fake_fetch({"a": 20}))
         assert flashed(league.post(self.url(t), {"action": "add", **form}), message)
         assert GrandPrixEvent.query.count() == 0
+
+    def test_page_explains_the_three_scoring_systems(self, league):
+        t = league.tournament()
+        page = page_text(league.get(self.url(t)))
+        assert "25-18-15-12-10-8-6-4-2-1 to the top 10, with no team bonus" in page
+        assert "30-22-18-15-12-10-8-6-4-2 to the top 10" in page
+        assert "midseason team battle pays the weekly points" in page
+        assert "5-3-2 to every member of the top 3" in page
+        assert 'value="midseason"' in page
+
+    def test_midseason_arena_can_be_added(self, league, monkeypatch):
+        t = league.tournament()
+        monkeypatch.setattr(gp, "fetch_arena_scores", fake_fetch({"adachess": Score(rank=1, rank_points=25, team_bonus=5)}))
+        response = league.post(self.url(t), {"action": "add", "event_date": "2026-12-04", "kind": "midseason",
+                                             "arena_id": "AAAAAAAA"})
+        assert flashed(response, "Arena AAAAAAAA (12/4) added.")
+        assert GrandPrixEvent.query.one().kind == "midseason"
+        assert "12/4 (midseason)" in page_text(response)
 
     def test_lichess_error_is_shown_and_nothing_saved(self, league, monkeypatch):
         t = league.tournament()
@@ -406,3 +454,45 @@ class TestScript:
             script.main(["nope", "weekly", "2026-11-06"])
         with pytest.raises(SystemExit, match="No tournament with id 999"):
             script.main(["--standings", "--tournament", "999"])
+
+
+class TestOlderDatabase:
+    """A database made before the midseason arena existed is upgraded when the app starts."""
+
+    OLD_EVENT_TABLE = """
+        CREATE TABLE grand_prix_event (
+            id INTEGER NOT NULL, tournament_id INTEGER NOT NULL, arena_id VARCHAR(20) NOT NULL,
+            kind VARCHAR(8) NOT NULL, event_date DATE NOT NULL, imported_at DATETIME,
+            PRIMARY KEY (id), UNIQUE (tournament_id, arena_id),
+            CHECK (kind IN ('weekly', 'kickoff')),
+            FOREIGN KEY(tournament_id) REFERENCES tournament (id)
+        )"""
+
+    def test_event_table_is_rebuilt_with_its_rows_and_links(self, tmp_path):
+        import sqlite3
+
+        from sqlalchemy import create_engine
+
+        from app import _migrate_grand_prix_kinds
+
+        path = tmp_path / "old.db"
+        connection = sqlite3.connect(path)
+        connection.execute("CREATE TABLE tournament (id INTEGER PRIMARY KEY)")
+        connection.execute(self.OLD_EVENT_TABLE)
+        connection.execute("CREATE TABLE grand_prix_result (id INTEGER PRIMARY KEY, event_id INTEGER NOT NULL, "
+                           "FOREIGN KEY(event_id) REFERENCES grand_prix_event (id))")
+        connection.execute("INSERT INTO tournament VALUES (1)")
+        connection.execute("INSERT INTO grand_prix_event VALUES (7, 1, 'AAAAAAAA', 'kickoff', '2026-10-30', NULL)")
+        connection.execute("INSERT INTO grand_prix_result VALUES (1, 7)")
+        connection.commit()
+        connection.close()
+
+        engine = create_engine(f"sqlite:///{path}")
+        _migrate_grand_prix_kinds(engine)
+        _migrate_grand_prix_kinds(engine)               # running it again changes nothing
+        with engine.connect() as c:
+            assert c.exec_driver_sql("SELECT id, kind FROM grand_prix_event").all() == [(7, "kickoff")]
+            assert c.exec_driver_sql("SELECT event_id FROM grand_prix_result").all() == [(7,)]
+            c.exec_driver_sql("INSERT INTO grand_prix_event VALUES (8, 1, 'BBBBBBBB', 'midseason', '2026-12-04', NULL)")
+            assert c.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+        engine.dispose()

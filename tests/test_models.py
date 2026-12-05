@@ -39,9 +39,9 @@ def test_bye_points(league, bye_type, match_points, game_points):
 
 
 class TestTeam:
-    def test_name_uses_a_letter_per_team_of_the_school(self, league):
+    def test_name_uses_a_number_per_team_of_the_school(self, league):
         t = league.tournament()
-        assert [league.team(t, "Lincoln").name, league.team(t, "Lincoln").name] == ["Lincoln A", "Lincoln B"]
+        assert [league.team(t, "Lincoln").name, league.team(t, "Lincoln").name] == ["Lincoln 1", "Lincoln 2"]
 
     def test_name_falls_back_to_a_number_after_z(self, league):
         t = league.tournament()
@@ -53,7 +53,7 @@ class TestTeam:
         t = league.tournament()
         team = league.team(t, "Lincoln")
         league.player(team, "Sub", rating=2000)
-        assert [p.name for p in team.core_players] == [f"Lincoln A B{b}" for b in range(1, 5)]
+        assert [p.name for p in team.core_players] == [f"Lincoln 1 B{b}" for b in range(1, 5)]
 
     def test_avg_rating_counts_core_players_only_and_unrated_as_100(self, league):
         t = league.tournament()
@@ -134,19 +134,17 @@ class TestMatchAndGame:
         (["0.5-0.5"] * 4, 0.5, 0.5, 2.0, 2.0),
         (["0-1", "0-1", "0-1", "1-0"], 0.0, 1.0, 1.0, 3.0),
         (["1F-0F", "1F-0F", "1F-0F", "1F-0F"], 1.0, 0.0, 4.0, 0.0),
+        # A double-forfeit board is worth nothing to either side, but the thresholds
+        # stay fixed (2.5 wins, exactly 2 draws): 2-1 is 0.5-0, 1.5-1.5 is 0-0, 2-0 is 0.5-0.
+        (["1-0", "1-0", "0-1", "0F-0F"], 0.5, 0.0, 2.0, 1.0),
+        (["1-0", "0.5-0.5", "0-1", "0F-0F"], 0.0, 0.0, 1.5, 1.5),
+        (["1-0", "1-0", "0F-0F", "0F-0F"], 0.5, 0.0, 2.0, 0.0),
     ])
     def test_complete_match_points(self, league, match, results, home_mp, away_mp, home_gp, away_gp):
         league.set_results(match, results)
         assert match.is_complete
         assert (match.home_game_points, match.away_game_points) == (home_gp, away_gp)
         assert (match.home_match_points, match.away_match_points) == (home_mp, away_mp)
-
-    @pytest.mark.xfail(reason="Known bug B3: match points use fixed thresholds (2.5 wins, 2 draws), "
-                              "so a 2-1 win with a double-forfeit board scores 0.5-0. "
-                              "Assumes the league rule is 'more game points wins'.")
-    def test_double_forfeit_board_does_not_turn_a_win_into_a_draw(self, league, match):
-        league.set_results(match, ["1-0", "1-0", "0-1", "0F-0F"])
-        assert (match.home_match_points, match.away_match_points) == (1.0, 0.0)
 
     @pytest.mark.parametrize("code", ["1-0", "0-1", "0.5-0.5", "1F-0F", "0F-1F", "0F-0F"])
     def test_result_code_round_trips(self, league, match, code):

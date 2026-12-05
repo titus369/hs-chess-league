@@ -18,9 +18,15 @@ average core rating. "Side" is home/away, the team version of a chess color
  3. If the number of teams is odd, the full-point bye goes to the lowest score
     group, and inside it to the lowest-ranked team that has not had one.
  4. Teams play others on the same score whenever possible.         (27A2)
-    When someone must play outside their group, it is better for ONE team to
-    drop down two groups than for TWO teams to drop down one group each.
-                                                                    (29D2)
+    A group with an odd number of teams (counting a team that floats in from
+    above) sends its lowest team down one group. That planned float is normal,
+    so several groups can each send one team down one group in the same round:
+    for example 2 points -> 1 point and 1 point -> half a point.
+    Anything beyond that plan is worse: a team that skips a group, or a second
+    team leaving a group that has no one to spare. It is better for ONE team to
+    drop down two groups than for TWO teams of the same group to drop down one
+    group each.                                       (29D2; league choice,
+                                                         clarified 2026-12-04)
  5. Same school inside a strong score group: if both teams are at "plus two"
     or better (at least two more match wins than losses; a draw or half-point
     bye counts as half a win), nobody moves to another group to avoid the
@@ -101,7 +107,8 @@ SECOND_BYE = 10**27              # rule 1
 SAME_SCHOOL_MOVE = 10**25        # rule 2: worth a team leaving its score group
 SAME_SCHOOL_LEADERS = 0          # rule 2 exception: the only two undefeated leaders
 BYE_PER_HALF_POINT = 10**23      # rule 3
-DROPPED_TEAM = 10**21            # rule 4: per team paired outside its score group
+DROPPED_TEAM = 10**21            # rule 4: a planned float (an odd group sends its lowest team down one group)
+UNPLANNED_DROP = 3 * 10**21      # rule 4: any other team paired outside its score group
 EXTRA_GROUP = 10**18             # rule 4: per extra group a dropped team falls
 SAME_SCHOOL = 10**16             # rule 5: both at plus two; rearrange, never move
 BYE_RANK_STEP = 10**14           # rule 6: per rank above the bottom team
@@ -248,8 +255,9 @@ def _pair_cost(a, b, ctx):
                 cost += SAME_HALF
             cost += TIE_STEP * abs((j - i) - k) * (2 * n - i)
     else:
-        cost += DROPPED_TEAM + EXTRA_GROUP * (levels - 1)
         up, lo = (a, b) if a.mp > b.mp else (b, a)
+        planned = levels == 1 and ctx["outgoing"][up.mp]
+        cost += (DROPPED_TEAM if planned else UNPLANNED_DROP) + EXTRA_GROUP * (levels - 1)
         # Rating limits on choosing a different floater or float opponent.
         cost += RATING_POINT * _rating_gap(up, ctx["float_out"][up.mp])
         cost += RATING_POINT * _rating_gap(lo, ctx["float_in"][lo.mp])
@@ -282,7 +290,7 @@ def _context(pool, played, rounds_played):
         groups.setdefault(e.mp, []).append(e)
 
     pos, gsize, level, hidx, homog = {}, {}, {}, {}, {}
-    float_out, float_in = {}, {}
+    float_out, float_in, outgoing_by_group = {}, {}, {}
     carry = 0
     for lvl, mp in enumerate(sorted(groups, reverse=True)):
         residents = groups[mp]
@@ -294,6 +302,7 @@ def _context(pool, played, rounds_played):
         homog[mp] = residents[incoming:len(residents) - outgoing]
         for n, e in enumerate(homog[mp]):
             hidx[e.id] = n
+        outgoing_by_group[mp] = outgoing
         carry = outgoing
 
     top_group = groups[max(groups)] if groups else []
@@ -315,6 +324,7 @@ def _context(pool, played, rounds_played):
         "half": half,
         "float_out": float_out,
         "float_in": float_in,
+        "outgoing": outgoing_by_group,
         "strong": {e.id: 2 * e.mp - rounds_played >= PLUS_TWO for e in pool},
         "leaders": leaders,
         "played": played,

@@ -35,22 +35,22 @@ class TestTeamStandings:
         league.pair(t, 1, [(a, b), (c, d)])
         league.set_results(league.match_of(t, 1, a), WIN_3_1)
         r = rows(t)
-        assert (r["Alpha A"]["mp"], r["Alpha A"]["gp"], r["Alpha A"]["played"]) == (1.0, 3.0, 1)
-        assert (r["Bravo A"]["mp"], r["Bravo A"]["gp"], r["Bravo A"]["played"]) == (0.0, 1.0, 1)
+        assert (r["Alpha 1"]["mp"], r["Alpha 1"]["gp"], r["Alpha 1"]["played"]) == (1.0, 3.0, 1)
+        assert (r["Bravo 1"]["mp"], r["Bravo 1"]["gp"], r["Bravo 1"]["played"]) == (0.0, 1.0, 1)
 
     def test_two_two_is_a_drawn_match(self, league, four):
         t, (a, b, c, d) = four
         league.pair(t, 1, [(a, b), (c, d)])
         league.set_results(league.match_of(t, 1, a), DRAW)
         r = rows(t)
-        assert r["Alpha A"]["mp"] == r["Bravo A"]["mp"] == 0.5
+        assert r["Alpha 1"]["mp"] == r["Bravo 1"]["mp"] == 0.5
 
     def test_incomplete_match_is_not_counted(self, league, four):
         t, (a, b, c, d) = four
         league.pair(t, 1, [(a, b), (c, d)])
         league.set_results(league.match_of(t, 1, a), ["1-0", "1-0", "1-0", None])
         r = rows(t)
-        assert (r["Alpha A"]["mp"], r["Alpha A"]["gp"], r["Alpha A"]["played"]) == (0, 0, 0)
+        assert (r["Alpha 1"]["mp"], r["Alpha 1"]["gp"], r["Alpha 1"]["played"]) == (0, 0, 0)
 
     def test_results_accumulate_over_rounds(self, league, four):
         t, (a, b, c, d) = four
@@ -61,23 +61,23 @@ class TestTeamStandings:
         league.set_results(league.match_of(t, 2, a), ["0.5-0.5"] * 4)
         league.set_results(league.match_of(t, 2, b), ["0-1"] * 4)
         r = rows(t)
-        assert (r["Alpha A"]["mp"], r["Alpha A"]["gp"], r["Alpha A"]["played"]) == (1.5, 5.0, 2)
-        assert (r["Delta A"]["mp"], r["Delta A"]["gp"]) == (1.5, 6.0)
+        assert (r["Alpha 1"]["mp"], r["Alpha 1"]["gp"], r["Alpha 1"]["played"]) == (1.5, 5.0, 2)
+        assert (r["Delta 1"]["mp"], r["Delta 1"]["gp"]) == (1.5, 6.0)
 
     @pytest.mark.parametrize("bye_type, mp, gp", [("full", 1.0, 2.5), ("half", 0.5, 2.0), ("zero", 0.0, 0.0)])
     def test_byes_score_once_their_round_has_a_result(self, league, bye_type, mp, gp):
         t = league.tournament()
         a, b, c = (league.team(t, n) for n in ("Alpha", "Bravo", "Charlie"))
         league.pair(t, 1, [(a, b)], byes=[(c, bye_type)])
-        assert rows(t)["Charlie A"]["mp"] == 0  # round 1 has no results yet
+        assert rows(t)["Charlie 1"]["mp"] == 0  # round 1 has no results yet
         league.set_results(league.match_of(t, 1, a), WIN_3_1)
-        row = rows(t)["Charlie A"]
+        row = rows(t)["Charlie 1"]
         assert (row["mp"], row["gp"], row["byes"], row["played"]) == (mp, gp, 1, 0)
 
     def test_future_requested_byes_are_not_counted_yet(self, league, four):
         t, (a, b, c, d) = four
         league.add_bye(t, 3, a, "half")
-        assert rows(t)["Alpha A"]["byes"] == 0
+        assert rows(t)["Alpha 1"]["byes"] == 0
 
     def test_before_round_counts_only_earlier_rounds_including_their_byes(self, league):
         t = league.tournament()
@@ -87,9 +87,9 @@ class TestTeamStandings:
         league.pair(t, 2, [(a, c)], byes=[(b, "full")])
         league.set_results(league.match_of(t, 2, a), ["1-0"] * 4)
         before_2 = rows(t, before_round=2)
-        assert (before_2["Alpha A"]["mp"], before_2["Charlie A"]["mp"], before_2["Bravo A"]["mp"]) == (1.0, 1.0, 0.0)
-        assert rows(t, before_round=1)["Alpha A"]["mp"] == 0
-        assert rows(t)["Alpha A"]["mp"] == 2.0
+        assert (before_2["Alpha 1"]["mp"], before_2["Charlie 1"]["mp"], before_2["Bravo 1"]["mp"]) == (1.0, 1.0, 0.0)
+        assert rows(t, before_round=1)["Alpha 1"]["mp"] == 0
+        assert rows(t)["Alpha 1"]["mp"] == 2.0
 
     def test_sorted_by_match_points(self, league, four):
         t, (a, b, c, d) = four
@@ -107,21 +107,86 @@ class TestTeamStandings:
         assert ordered == [b, d, a, c]
         assert [row["rank"] for row in team_standings(t)] == [1, 2, 3, 4]
 
-    def test_tied_teams_share_a_rank_and_the_next_rank_is_skipped(self, league):
+    def test_rank_is_the_row_even_when_teams_are_tied(self, league):
         t = league.tournament()
         a, b, c = (league.team(t, n, ratings=(1500,) * 4) for n in ("Alpha", "Bravo", "Charlie"))
         league.pair(t, 1, [(a, b)], byes=[(c, "zero")])
         league.set_results(league.match_of(t, 1, a), ["0-1"] * 4)
-        ranks = {row["team"].name: row["rank"] for row in team_standings(t)}
-        assert ranks == {"Bravo A": 1, "Alpha A": 2, "Charlie A": 2}
+        assert [(row["team"].name, row["rank"]) for row in team_standings(t)] == [
+            ("Bravo 1", 1), ("Alpha 1", 2), ("Charlie 1", 3)]
 
-    @pytest.mark.xfail(reason="Known bug B4: equal match points are ranked by rating, not game points.")
-    def test_equal_match_points_are_ordered_by_game_points(self, league, four):
+    def test_rating_sort_ignores_game_points_and_tiebreaks(self, league, four):
         t, (a, b, c, d) = four
         league.pair(t, 1, [(a, b), (c, d)])
         league.set_results(league.match_of(t, 1, a), ["1-0", "1-0", "0.5-0.5", "0-1"])  # Alpha 2.5
         league.set_results(league.match_of(t, 1, c), ["1-0"] * 4)                       # Charlie 4
-        assert [row["team"] for row in team_standings(t)][:2] == [c, a]
+        assert [row["team"] for row in team_standings(t)][:2] == [a, c]
+
+    def test_tiebreak_is_game_points_times_the_opponents_match_points(self, league, four):
+        t, (a, b, c, d) = four
+        league.pair(t, 1, [(a, b), (c, d)])
+        league.set_results(league.match_of(t, 1, a), WIN_3_1)   # Alpha 3 gp, beat Bravo
+        league.set_results(league.match_of(t, 1, c), WIN_3_1)   # Charlie 3 gp, beat Delta
+        league.pair(t, 2, [(a, c), (b, d)])
+        league.set_results(league.match_of(t, 2, a), WIN_3_1)   # Alpha beats Charlie again
+        league.set_results(league.match_of(t, 2, b), DRAW)      # Bravo 2 gp vs Delta 2 gp
+        r = rows(t)
+        # Final match points: Alpha 2, Charlie 1, Bravo 0.5, Delta 0.5.
+        # Alpha: 3 x Bravo (0.5) + 3 x Charlie (1) = 4.5; Charlie: 3 x Delta (0.5) + 1 x Alpha (2) = 3.5
+        assert (r["Alpha 1"]["mp"], r["Alpha 1"]["tb"]) == (2.0, 4.5)
+        assert (r["Charlie 1"]["mp"], r["Charlie 1"]["tb"]) == (1.0, 3.5)
+
+    def test_tiebreak_sort_orders_equal_match_points_by_tiebreak_then_rating(self, league, four):
+        t, (a, b, c, d) = four
+        league.pair(t, 1, [(a, b), (c, d)])
+        league.set_results(league.match_of(t, 1, a), ["0-1"] * 4)   # Bravo beats Alpha 4-0
+        league.set_results(league.match_of(t, 1, c), WIN_3_1)       # Charlie beats Delta 3-1
+        league.pair(t, 2, [(a, d), (b, c)])
+        league.set_results(league.match_of(t, 2, a), ["0-1"] * 4)   # Delta beats Alpha
+        league.set_results(league.match_of(t, 2, b), ["0-1"] * 4)   # Charlie beats Bravo
+        # Charlie 2 mp, Bravo 1, Delta 1, Alpha 0.
+        by_rating = [row["team"] for row in team_standings(t)]
+        by_tiebreak = [row["team"] for row in team_standings(t, sort="tiebreaks")]
+        assert by_rating == [c, b, d, a]                            # Bravo outrates Delta
+        assert rows(t)["Bravo 1"]["tb"] == 4 * 0 + 0 * 2            # lost to Charlie, beat Alpha (0 mp)
+        assert rows(t)["Delta 1"]["tb"] == 1 * 2 + 4 * 0            # 1 gp vs Charlie, 4 vs Alpha
+        assert by_tiebreak == [c, d, b, a]
+        assert [row["rank"] for row in team_standings(t, sort="tiebreaks")] == [1, 2, 3, 4]
+
+    def test_equal_tiebreaks_fall_back_to_rating(self, league, four):
+        t, teams = four
+        assert [row["team"] for row in team_standings(t, sort="tiebreaks")] == teams
+
+    def test_byes_add_nothing_to_the_tiebreak_but_count_in_the_opponents_match_points(self, league, four):
+        t, (a, b, c, d) = four
+        league.pair(t, 1, [(a, b)], byes=[(c, "full"), (d, "full")])
+        league.set_results(league.match_of(t, 1, a), WIN_3_1)
+        r = rows(t)
+        assert r["Charlie 1"]["tb"] == 0 and r["Delta 1"]["tb"] == 0
+        assert r["Alpha 1"]["tb"] == 0                      # Bravo has 0 match points
+        league.pair(t, 2, [(b, c)], byes=[(a, "full"), (d, "zero")])
+        league.set_results(league.match_of(t, 2, b), WIN_3_1)
+        # Bravo: 1 gp x Alpha (win + full bye = 2) + 3 gp x Charlie (full bye = 1) = 5
+        assert rows(t)["Bravo 1"]["tb"] == 1 * 2.0 + 3 * 1.0
+
+    def test_a_future_bye_is_not_counted_until_its_round_is_reached(self, league, four):
+        t, (a, b, c, d) = four
+        league.pair(t, 1, [(a, b), (c, d)])
+        league.add_bye(t, 2, a, "full")
+        assert rows(t)["Alpha 1"]["mp"] == 0 and rows(t)["Alpha 1"]["byes"] == 0
+        league.set_results(league.match_of(t, 1, a), WIN_3_1)
+        assert rows(t)["Alpha 1"]["mp"] == 1.0              # round 2 not reached yet
+        league.set_results(league.match_of(t, 1, c), WIN_3_1)
+        league.pair(t, 2, [(b, c)], byes=[(a, "full")])
+        league.set_results(league.match_of(t, 2, b), WIN_3_1)
+        assert (rows(t)["Alpha 1"]["mp"], rows(t)["Alpha 1"]["byes"]) == (2.0, 1)
+
+    def test_before_round_ignores_byes_in_rounds_without_results(self, league, four):
+        t, (a, b, c, d) = four
+        league.pair(t, 1, [(a, b)], byes=[(c, "full"), (d, "full")])      # round 1 has no results yet
+        assert rows(t, before_round=2)["Charlie 1"]["mp"] == 0
+        league.set_results(league.match_of(t, 1, a), WIN_3_1)
+        assert rows(t, before_round=2)["Charlie 1"]["mp"] == 1.0
 
     def test_other_tournaments_are_ignored(self, league, four):
         t, (a, b, c, d) = four
@@ -153,23 +218,23 @@ class TestBoardStandings:
         t, m = match
         league.set_results(m, ["1-0", "0-1", "0.5-0.5", "1-0"])
         result = self.by_name(t)
-        assert result["Home A B1"] == (1, 1.0, 1)
-        assert result["Away A B2"] == (2, 1.0, 1)
-        assert result["Home A B3"] == result["Away A B3"] == (3, 0.5, 1)
-        assert result["Away A B4"] == (4, 0.0, 1)
+        assert result["Home 1 B1"] == (1, 1.0, 1)
+        assert result["Away 1 B2"] == (2, 1.0, 1)
+        assert result["Home 1 B3"] == result["Away 1 B3"] == (3, 0.5, 1)
+        assert result["Away 1 B4"] == (4, 0.0, 1)
 
     def test_unscored_games_are_ignored(self, league, match):
         t, m = match
         league.set_results(m, ["1-0", None, None, None])
-        assert set(self.by_name(t)) == {"Home A B1", "Away A B1"}
+        assert set(self.by_name(t)) == {"Home 1 B1", "Away 1 B1"}
 
     def test_forfeit_win_counts_and_absent_player_is_not_listed(self, league, match):
         t, m = match
         league.set_results(m, ["1F-0F", "0F-1F", "0F-0F", None])
         result = self.by_name(t)
-        assert result["Home A B1"] == (1, 1.0, 1) and "Away A B1" not in result
-        assert result["Away A B2"] == (2, 1.0, 1) and "Home A B2" not in result
-        assert "Home A B3" not in result and "Away A B3" not in result
+        assert result["Home 1 B1"] == (1, 1.0, 1) and "Away 1 B1" not in result
+        assert result["Away 1 B2"] == (2, 1.0, 1) and "Home 1 B2" not in result
+        assert "Home 1 B3" not in result and "Away 1 B3" not in result
 
     def test_player_qualifies_for_the_lowest_board_played_with_all_points(self, league):
         t = league.tournament()
@@ -192,7 +257,7 @@ class TestBoardStandings:
         league.set_results(league.match_of(t, 1, teams[0]), ["0-1"] * 4)
         league.set_results(league.match_of(t, 1, teams[2]), ["1-0"] * 4)
         names = [row["player"].name for row in board_standings(t)[1]]
-        assert names == ["Bravo A B1", "Charlie A B1", "Alpha A B1", "Delta A B1"]
+        assert names == ["Bravo 1 B1", "Charlie 1 B1", "Alpha 1 B1", "Delta 1 B1"]
 
     def test_other_tournaments_are_ignored(self, league, match):
         t, m = match
@@ -227,27 +292,27 @@ class TestWallchart:
 
     def test_completed_match_shows_opponent_side_and_result(self, chart):
         rows_by_name, _ = chart
-        alpha, charlie = rows_by_name["Alpha A"], rows_by_name["Charlie A"]
+        alpha, charlie = rows_by_name["Alpha 1"], rows_by_name["Charlie 1"]
         cell = alpha["rounds"][0]
         assert (cell["kind"], cell["side"], cell["result"], cell["score"]) == ("match", "H", "W", "3-1")
-        assert cell["opponent"].name == "Charlie A" and cell["line"] == charlie["line"]
+        assert cell["opponent"].name == "Charlie 1" and cell["line"] == charlie["line"]
         back = charlie["rounds"][0]
         assert (back["side"], back["result"], back["score"], back["line"]) == ("A", "L", "1-3", alpha["line"])
 
     def test_draw(self, chart):
         rows_by_name, _ = chart
-        cell = rows_by_name["Delta A"]["rounds"][0]
+        cell = rows_by_name["Delta 1"]["rounds"][0]
         assert (cell["side"], cell["result"], cell["score"]) == ("A", "D", "2-2")
 
     def test_unplayed_match_shows_the_pairing_without_a_result(self, chart):
         rows_by_name, _ = chart
-        cell = rows_by_name["Alpha A"]["rounds"][1]
-        assert (cell["side"], cell["opponent"].name, cell["result"], cell["score"]) == ("A", "Bravo A", None, None)
+        cell = rows_by_name["Alpha 1"]["rounds"][1]
+        assert (cell["side"], cell["opponent"].name, cell["result"], cell["score"]) == ("A", "Bravo 1", None, None)
 
     def test_byes(self, chart):
         rows_by_name, _ = chart
-        assert rows_by_name["Charlie A"]["rounds"][1] == {"kind": "bye", "bye_type": "full", "points": 1.0}
-        assert rows_by_name["Delta A"]["rounds"][1] == {"kind": "bye", "bye_type": "zero", "points": 0.0}
+        assert rows_by_name["Charlie 1"]["rounds"][1] == {"kind": "bye", "bye_type": "full", "points": 1.0}
+        assert rows_by_name["Delta 1"]["rounds"][1] == {"kind": "bye", "bye_type": "zero", "points": 0.0}
 
     def test_no_rounds_yet(self, four):
         t, teams = four

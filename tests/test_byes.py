@@ -21,7 +21,7 @@ class TestRosterPageRequests:
     def test_request_a_half_bye_for_a_future_round(self, league, three):
         t, (a, *_) = three
         response = request_bye(league, a, 3, "half")
-        assert flashed(response, "Saved half-point bye request for Alpha A in round 3.")
+        assert flashed(response, "Saved half-point bye request for Alpha 1 in round 3.")
         assert league.byes_of(a) == {3: ("half", "requested")}
 
     def test_change_a_request_from_half_to_zero(self, league, three):
@@ -34,12 +34,12 @@ class TestRosterPageRequests:
         t, (a, *_) = three
         request_bye(league, a, 3, "half")
         response = request_bye(league, a, 3, "")
-        assert flashed(response, "Removed Alpha A's half-point bye for round 3.")
+        assert flashed(response, "Removed Alpha 1's half-point bye for round 3.")
         assert league.byes_of(a) == {}
 
     def test_removing_a_bye_that_does_not_exist(self, league, three):
         t, (a, *_) = three
-        assert flashed(request_bye(league, a, 3, ""), "Alpha A has no bye in round 3.")
+        assert flashed(request_bye(league, a, 3, ""), "Alpha 1 has no bye in round 3.")
 
     def test_fourth_half_bye_becomes_a_zero_bye(self, league, three):
         t, (a, *_) = three
@@ -86,7 +86,7 @@ class TestRosterPageRequests:
         t, (a, b, c) = three
         league.pair(t, 1, [(a, b)], byes=[(c, "half")])
         response = request_bye(league, c, 1, "")
-        assert flashed(response, "Charlie A is not placed in round 1 now")
+        assert flashed(response, "Charlie 1 is not placed in round 1 now")
         assert league.byes_of(c) == {}
 
     def test_requests_in_a_locked_round_are_refused(self, league, three):
@@ -140,8 +140,8 @@ class TestLateJoinByes:
         t, _ = three
         self.pair_rounds(league, t, 1)
         response = league.post_team(t, "Delta", byes={3: "half", 5: "half"})
-        assert flashed(response, "Added Delta A"), flashes(response)
-        delta = league.team_named(t, "Delta A")
+        assert flashed(response, "Added Delta 1"), flashes(response)
+        delta = league.team_named(t, "Delta 1")
         assert league.byes_of(delta) == {1: ("half", "late_join"), 3: ("half", "requested"), 5: ("half", "requested")}
 
     def test_joiner_cannot_go_over_the_half_bye_cap(self, league, three):
@@ -149,14 +149,14 @@ class TestLateJoinByes:
         self.pair_rounds(league, t, 1)
         response = league.post_team(t, "Delta", byes={3: "half", 4: "half", 5: "half"})
         assert flashed(response, "already gets 1 late-join half-point bye, so it can request at most 2 more.")
-        assert all(team.name != "Delta A" for team in t.teams)
+        assert all(team.name != "Delta 1" for team in t.teams)
 
     def test_joiner_after_four_rounds_gets_three_half_and_one_zero_bye(self, league, three):
         t, _ = three
         self.pair_rounds(league, t, 4)
         response = league.post_team(t, "Delta")
         assert flashed(response, "(3 half-point and 1 zero-point)")
-        delta = league.team_named(t, "Delta A")
+        delta = league.team_named(t, "Delta 1")
         assert league.byes_of(delta) == {1: ("half", "late_join"), 2: ("half", "late_join"),
                                          3: ("half", "late_join"), 4: ("zero", "late_join")}
 
@@ -167,15 +167,15 @@ class TestLateJoinByes:
         response = league.post_team(t, "Delta", byes={5: "half"})
         assert flashed(response, "at most 0 more")
         league.post_team(t, "Delta", byes={5: "zero"})
-        assert league.byes_of(league.team_named(t, "Delta A"))[5] == ("zero", "requested")
+        assert league.byes_of(league.team_named(t, "Delta 1"))[5] == ("zero", "requested")
 
     def test_late_join_byes_are_fixed_on_the_roster_page(self, league, three):
         t, _ = three
         self.pair_rounds(league, t, 1)
         league.post_team(t, "Delta")
-        delta = league.team_named(t, "Delta A")
+        delta = league.team_named(t, "Delta 1")
         response = request_bye(league, delta, 1, "")
-        assert flashed(response, "Delta A joined late; its round 1 bye is fixed")
+        assert flashed(response, "Delta 1 joined late; its round 1 bye is fixed")
         assert league.byes_of(delta) == {1: ("half", "late_join")}
         page = page_text(league.get(f"/tournaments/{t.id}/teams/{delta.id}/roster"))
         assert "Half-point bye (late join)" in page and "Joined late, in round 2." in page
@@ -184,7 +184,7 @@ class TestLateJoinByes:
         t, _ = three
         self.pair_rounds(league, t, 2)
         league.post_team(t, "Delta")  # 2 late-join half byes
-        delta = league.team_named(t, "Delta A")
+        delta = league.team_named(t, "Delta 1")
         request_bye(league, delta, 4, "half")
         response = request_bye(league, delta, 5, "half")
         assert flashed(response, "already has 3 half-point byes")
@@ -206,7 +206,7 @@ class TestRoundPageByes:
         a = league.team(t, "Alpha")
         league.add_bye(t, 1, a, "half")
         page = page_text(league.get(f"/tournaments/{t.id}/rounds/1"))
-        assert "Alpha A (" in page and "0.0): half-point bye" in page   # (#seed) Alpha A (rating, 0.0)
+        assert "Alpha 1 (" in page and "0.0): half-point bye" in page   # (#seed) Alpha 1 (rating, 0.0)
 
     def test_generated_pairings_keep_requested_byes(self, league):
         t = league.tournament()

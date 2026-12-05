@@ -3,7 +3,7 @@
 The app's "Individual grand prix" page does the same thing; this script is for
 batch work. Scoring and standings live in app/grand_prix.py.
 
-    python scripts/individual_grand_prix.py ARENA_ID weekly|kickoff YYYY-MM-DD [--tournament ID]
+    python scripts/individual_grand_prix.py ARENA_ID weekly|kickoff|midseason YYYY-MM-DD [--tournament ID]
     python scripts/individual_grand_prix.py --standings [--tournament ID]
 
 Without --tournament, the most recently created tournament is used.
@@ -58,7 +58,7 @@ def main(argv=None):
         t = pick_tournament(args.tournament)
         if not args.standings:
             if not (args.arena_id and args.kind and args.event_date):
-                parser.error("give ARENA_ID, weekly|kickoff and YYYY-MM-DD, or use --standings")
+                parser.error("give ARENA_ID, weekly|kickoff|midseason and YYYY-MM-DD, or use --standings")
             try:
                 event, created = add_arena(t, args.arena_id, args.kind, args.event_date)
             except GrandPrixError as err:

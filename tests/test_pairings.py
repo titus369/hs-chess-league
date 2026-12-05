@@ -4,7 +4,6 @@ import itertools
 
 import pytest
 from helpers import flashed, flashes, page_text
-from sqlalchemy.exc import IntegrityError
 
 from app.models import Bye, Match
 from app.pairings import (
@@ -121,7 +120,7 @@ class TestManualPairings:
         league.round_action(t, 1, "create", num_tables="2")
         response = save(league, t, 1, [(a, b), (None, None)])
         assert flashed(response, "Warning: Not placed in round 1:")
-        assert flashed(response, "Charlie A") and flashed(response, "Delta A")
+        assert flashed(response, "Charlie 1") and flashed(response, "Delta 1")
 
     def test_full_bye_from_the_form_is_an_automatic_bye(self, league):
         t = league.tournament()
@@ -132,8 +131,8 @@ class TestManualPairings:
 
     @pytest.mark.parametrize("pairs, byes, message", [
         ("aa", (), "a team can't play itself"),
-        ("ab_ac", (), "Alpha A has already been used"),
-        ("ab_cd", (("a", "half"),), "Alpha A has already been used"),
+        ("ab_ac", (), "Alpha 1 has already been used"),
+        ("ab_cd", (("a", "half"),), "Alpha 1 has already been used"),
     ])
     def test_impossible_pairings_are_refused(self, league, four, pairs, byes, message):
         t, teams = four
@@ -163,10 +162,10 @@ class TestManualPairings:
         la, lb = league.team(t, "Lincoln"), league.team(t, "Lincoln")
         r, w = league.team(t, "Roosevelt"), league.team(t, "Washington")
         warnings = league.pair(t, 1, [(la, lb), (r, w)])
-        assert "Lincoln A vs Lincoln B: same school." in warnings
+        assert "Lincoln 1 vs Lincoln 2: same school." in warnings
         league.finish_round(t, 1)
         warnings = league.pair(t, 2, [(r, w), (la, lb)])
-        assert any("Roosevelt A and Washington A also play in round" in w for w in warnings)
+        assert any("Roosevelt 1 and Washington 1 also play in round" in w for w in warnings)
 
 
 # ---------------------------------------------------------------------------
@@ -185,8 +184,6 @@ class TestSwitchingPairings:
         assert flashed(response, "Pairings saved.")
         assert tables(league, t, 1) == [(c.id, a.id), (b.id, d.id)]
 
-    @pytest.mark.xfail(raises=IntegrityError, reason="Known bug B1: exchanging the away teams of two tables "
-                                                "breaks UNIQUE(round, away_team) mid-update (500).")
     def test_switch_opponents_across_tables(self, league, paired):
         t, (a, b, c, d) = paired
         save(league, t, 1, [(a, d), (b, c)])  # away teams change tables
@@ -198,8 +195,6 @@ class TestSwitchingPairings:
         assert flashed(response, "Pairings saved."), flashes(response)
         assert tables(league, t, 1) == [(d.id, c.id), (b.id, a.id)]
 
-    @pytest.mark.xfail(raises=IntegrityError, reason="Known bug B1: exchanging the home teams of two tables "
-                                                "breaks UNIQUE(round, home_team) mid-update (500).")
     def test_exchange_home_teams_between_tables(self, league, paired):
         t, (a, b, c, d) = paired
         save(league, t, 1, [(b, c), (a, d)])
@@ -221,7 +216,7 @@ class TestSwitchingPairings:
         league.round_action(t, 1, "create", num_tables="1")
         save(league, t, 1, [(a, b)], byes=[(c, "full")])
         response = save(league, t, 1, [(a, c)])
-        assert flashed(response, "Not placed in round 1: Bravo A")
+        assert flashed(response, "Not placed in round 1: Bravo 1")
 
     def test_cannot_switch_a_table_once_results_are_entered(self, league, paired):
         t, (a, b, c, d) = paired
@@ -331,8 +326,8 @@ class TestGeneratePairings:
         league.team(t, "Lincoln")
         league.team(t, "Lincoln")
         response = league.generate(t, 1)
-        assert flashed(response, "Note: Table 1: Lincoln A and Lincoln B are from the same school.")
-        assert flashed(response, "Warning: Lincoln A vs Lincoln B: same school.")
+        assert flashed(response, "Note: Table 1: Lincoln 1 and Lincoln 2 are from the same school.")
+        assert flashed(response, "Warning: Lincoln 1 vs Lincoln 2: same school.")
 
 
 # ---------------------------------------------------------------------------
@@ -350,7 +345,7 @@ class TestAddMatch:
     def test_refuses_a_team_already_playing(self, league, four):
         t, (a, b, c, d) = four
         league.pair(t, 1, [(a, b)])
-        with pytest.raises(PairingError, match="Alpha A is already playing at table 1"):
+        with pytest.raises(PairingError, match="Alpha 1 is already playing at table 1"):
             add_match(t, 1, a.id, c.id)
         with pytest.raises(PairingError, match="can't play itself"):
             add_match(t, 1, c.id, c.id)
@@ -380,7 +375,7 @@ class TestClearRound:
         league.generate(t, 1)
         league.post_team(t, "Echo")
         league.round_action(t, 1, "clear")
-        echo = league.team_named(t, "Echo A")
+        echo = league.team_named(t, "Echo 1")
         assert league.byes_of(echo) == {1: ("half", "late_join")}
 
 

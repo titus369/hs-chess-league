@@ -5,7 +5,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from .models import BOARDS, Game, Match, Round, match_points_for
 
 
-def team_standings(tournament, before_round=None):
+def team_standings(tournament, before_round=None, sort="rating"):
     rounds_query = (
         Round.query.filter_by(tournament_id = tournament.id)
         .order_by(Round.number)
@@ -18,27 +18,38 @@ def team_standings(tournament, before_round=None):
         rounds_query = rounds_query.filter(Round.number < before_round)
     rounds = rounds_query.all()
 
-    return build_team_standings(tournament.teams, rounds, include_uncompleted_byes=before_round is not None)
+    return build_team_standings(tournament.teams, rounds, sort)
 
-def build_team_standings(teams, rounds, include_uncompleted_byes=False):
+def build_team_standings(teams, rounds, sort="rating"):
+    """One row per team, ranked 1..N by row position (the rank is the row, not a place).
+
+    Teams are ordered by match points, then by average rating (sort="rating") or by
+    tiebreak and then rating (sort="tiebreaks"). The tiebreak is the sum, over the
+    team's completed matches, of its game points times the opponent's current match
+    points. Byes add nothing to it. A bye counts toward a team's score only once its
+    round has been reached (that round or a later one has a finished match); byes
+    scheduled for later rounds are shown but not counted."""
     rows = {
-        t.id: {"team": t, "mp": 0.0, "gp": 0.0, "played": 0, "byes": 0} for t in teams
+        t.id: {"team": t, "mp": 0.0, "gp": 0.0, "played": 0, "byes": 0, "tb": 0.0} for t in teams
     }
 
+    results = []  # (team_id, opponent_id, game points) for each completed match side
     for rd in rounds:
         for m in rd.matches:
             if not m.is_complete:
                 continue
-            sides = ((m.home_team_id, m.home_game_points), (m.away_team_id, m.away_game_points),)
-            for team_id, gp in sides:
+            sides = ((m.home_team_id, m.away_team_id, m.home_game_points),
+                     (m.away_team_id, m.home_team_id, m.away_game_points))
+            for team_id, opponent_id, gp in sides:
                 row = rows[team_id]
                 row["gp"] += gp
                 row["mp"] += match_points_for(gp)
                 row["played"] += 1
+                results.append((team_id, opponent_id, gp))
 
     reached = max((rd.number for rd in rounds if any(m.is_complete for m in rd.matches)), default=0)
     for rd in rounds:
-        if not include_uncompleted_byes and rd.number > reached:
+        if rd.number > reached:
             continue
         for bye in rd.byes:
             row  = rows[bye.team_id]
@@ -46,17 +57,16 @@ def build_team_standings(teams, rounds, include_uncompleted_byes=False):
             row["gp"] += bye.game_points
             row["byes"] += 1
 
-    ordered = sorted(
-        rows.values(),
-        key=lambda r: (-r["mp"], -r["team"].avg_rating, r["team"].name),
-    )
+    for team_id, opponent_id, gp in results:
+        rows[team_id]["tb"] += gp * rows[opponent_id]["mp"]
 
-    rank, prev = 0, None
+    if sort == "tiebreaks":
+        key = lambda r: (-r["mp"], -r["tb"], -r["team"].avg_rating, r["team"].name)  # noqa: E731
+    else:
+        key = lambda r: (-r["mp"], -r["team"].avg_rating, r["team"].name)  # noqa: E731
+    ordered = sorted(rows.values(), key=key)
     for position, r in enumerate(ordered, start=1):
-        key = (r["mp"], r["team"].avg_rating)
-        if key != prev:
-            rank, prev = position, key
-        r["rank"] = rank
+        r["rank"] = position
     return ordered
 
 def board_standings(tournament):
@@ -92,7 +102,7 @@ def build_board_standings(games):
 RESULT_LETTER = {1.0: "W", 0.5: "D", 0.0: "L"}
 
 
-def wallchart(tournament):
+def wallchart(tournament, sort="rating"):
     """Team standings plus, for each team, one cell per round of the tournament."""
     rounds = (
         Round.query.filter_by(tournament_id=tournament.id)
@@ -103,7 +113,7 @@ def wallchart(tournament):
         )
         .all()
     )
-    standings = build_team_standings(tournament.teams, rounds)
+    standings = build_team_standings(tournament.teams, rounds, sort)
     return build_wallchart(standings, rounds, tournament.num_rounds)
 
 

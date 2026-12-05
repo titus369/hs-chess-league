@@ -40,7 +40,7 @@ def test_seeds_only_include_this_tournament(league):
     t1, t2 = league.tournament("One"), league.tournament("Two")
     league.team(t1, "Alpha")
     league.team(t2, "Bravo")
-    assert [s.team.name for s in seeded_teams(t1.id)] == ["Alpha A"]
+    assert [s.team.name for s in seeded_teams(t1.id)] == ["Alpha 1"]
 
 
 def test_pairing_numbers(league):
@@ -56,12 +56,12 @@ def test_roster_report_lists_core_and_substitutes(league):
     b = league.team(t, "Lincoln", ratings=(1200, 1100, 1000, None))
     league.player(b, "Lincoln Sub", rating=900)
     report = {r.team_name: r for r in roster_report(t.id)}
-    lines = report["Lincoln B"].players
+    lines = report["Lincoln 2"].players
     assert [line.is_core for line in lines] == [True, True, True, True, False]
     assert lines[3].rating is None
     assert lines[4].name == "Lincoln Sub" and lines[4].core_team is None
-    assert report["Lincoln B"].core_count == 4
-    assert report["Lincoln A"].number == 1
+    assert report["Lincoln 2"].core_count == 4
+    assert report["Lincoln 1"].number == 1
 
 
 def test_roster_report_names_the_core_team_of_a_borrowed_player(league):
@@ -73,12 +73,12 @@ def test_roster_report_names_the_core_team_of_a_borrowed_player(league):
     db.session.add(RosterEntry(team=a, player=b.core_players[0], position=9.0, is_core=False))
     db.session.commit()
     line = next(line for line in roster_report(t.id)[0].players if not line.is_core)
-    assert line.core_team == "Lincoln B"
+    assert line.core_team == "Lincoln 2"
 
 
 def test_format_roster_report(league):
     t = league.tournament()
     league.team(t, "Lincoln", ratings=(1600, None, 1400, 1300))
     text = format_roster_report(roster_report(t.id))
-    assert text.startswith("#1  Lincoln A")
+    assert text.startswith("#1  Lincoln 1")
     assert "unrated" in text and "CORE" in text

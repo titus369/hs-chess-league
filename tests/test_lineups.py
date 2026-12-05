@@ -2,7 +2,6 @@
 eligibility, and substitutes added by pasting from Google Sheets."""
 import pytest
 from helpers import flashed, flashes
-from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models import Player, RosterEntry
@@ -11,7 +10,7 @@ from app.pairings import set_round_pairings
 
 @pytest.fixture
 def setup(league):
-    """Lincoln A vs Roosevelt A at table 1, Lincoln B vs Washington A at table 2."""
+    """Lincoln 1 vs Roosevelt 1 at table 1, Lincoln 2 vs Washington 1 at table 2."""
     t = league.tournament()
     la = league.team(t, "Lincoln", ratings=(1800,) * 4)
     ra = league.team(t, "Roosevelt", ratings=(1700,) * 4)
@@ -113,7 +112,7 @@ class TestValidation:
         match = table(league, t, la)
         away = [p.id for p in ra.core_players[:3]] + [None]
         response = league.lineup(match, ["1-0"] * 4, away=away)
-        assert flashed(response, "Board 4: a 1-0 result needs a Roosevelt A player. Use a forfeit result if nobody played.")
+        assert flashed(response, "Board 4: a 1-0 result needs a Roosevelt 1 player. Use a forfeit result if nobody played.")
         assert self._unchanged(match)
 
     def test_unknown_result_code(self, league, setup):
@@ -133,7 +132,7 @@ class TestValidation:
         match = table(league, t, la)
         home = [wa.core_players[0].id] + [p.id for p in la.core_players[1:]]
         response = league.lineup(match, [None] * 4, home=home)
-        assert flashed(response, "Home board 1: choose a player from Lincoln A's roster.")
+        assert flashed(response, "Home board 1: choose a player from Lincoln 1's roster.")
         assert self._unchanged(match)
 
     def test_player_cannot_play_two_boards(self, league, setup):
@@ -160,7 +159,7 @@ class TestValidation:
         db.session.commit()
         home = [star.id] + [p.id for p in lb.core_players[1:]]
         response = league.lineup(table(league, t, lb), [None] * 4, home=home)
-        assert flashed(response, "Lincoln A's core player cannot play for the lower team Lincoln B.")
+        assert flashed(response, "Lincoln 1's core player cannot play for the lower team Lincoln 2.")
 
     def test_lower_core_player_may_play_up(self, league, setup):
         t, la, ra, lb, wa = setup
@@ -186,8 +185,6 @@ class TestValidation:
         response = league.post(f"/tournaments/{t.id}/rounds/1", {"action": "lineup", "match_id": "99999"})
         assert flashed(response, "That match does not exist in this round.")
 
-    @pytest.mark.xfail(raises=IntegrityError, reason="Known bug B2: swapping two players' boards breaks "
-                                                "UNIQUE(match, home_player) mid-update (500).")
     def test_players_can_swap_boards(self, league, setup):
         t, la, *_ = setup
         match = table(league, t, la)
@@ -195,6 +192,42 @@ class TestValidation:
         order = [p.id for p in la.core_players]
         order[0], order[1] = order[1], order[0]
         league.lineup(match, [None] * 4, home=order)
+        assert [g.home_player_id for g in match.games] == order
+
+    def test_swapping_boards_keeps_the_new_results(self, league, setup):
+        """A lineup that already has results can be corrected: swap two away players
+        and change the results in one save."""
+        t, la, ra, *_ = setup
+        match = table(league, t, la)
+        league.lineup(match, ["1-0", "0-1", "1-0", "0-1"])
+        order = [p.id for p in ra.core_players]
+        order[1], order[2] = order[2], order[1]
+        response = league.lineup(match, ["1-0", "1-0", "0-1", "0-1"], away=order)
+        assert flashed(response, "Table 1 lineup saved.")
+        assert [g.away_player_id for g in match.games] == order
+        assert [g.result_code for g in match.games] == ["1-0", "1-0", "0-1", "0-1"]
+
+    def test_players_can_rotate_through_three_boards(self, league, setup):
+        t, la, *_ = setup
+        match = table(league, t, la)
+        league.lineup(match, [None] * 4)
+        a, b, c, d = [p.id for p in la.core_players]
+        league.lineup(match, [None] * 4, home=[b, c, a, d])
+        assert [g.home_player_id for g in match.games] == [b, c, a, d]
+
+    def test_lineup_can_be_corrected_after_the_next_round_was_cleared(self, league, setup):
+        """The director's case: round 2 was paired, then cleared, and round 1's lineup
+        (with results) is corrected by swapping two players."""
+        t, la, ra, lb, wa = setup
+        match = table(league, t, la)
+        league.lineup(match, ["1-0"] * 4)
+        league.lineup(table(league, t, lb), ["1-0"] * 4)
+        league.generate(t, 2)
+        league.round_action(t, 2, "clear")
+        order = [p.id for p in la.core_players]
+        order[0], order[3] = order[3], order[0]
+        response = league.lineup(match, ["1-0"] * 4, home=order)
+        assert flashed(response, "Table 1 lineup saved.")
         assert [g.home_player_id for g in match.games] == order
 
 
@@ -241,7 +274,7 @@ class TestPastedSubstitutes:
         home = [p.id for p in lb.core_players[:3]] + ["new"]
         extra = new_sub_fields(match.games[3], "home", star.name, star.lichess_username)
         response = league.lineup(match, ["1-0"] * 4, home=home, extra=extra)
-        assert flashed(response, "is core on Lincoln A and can't join the lower team Lincoln B.")
+        assert flashed(response, "is core on Lincoln 1 and can't join the lower team Lincoln 2.")
         assert star not in [e.player for e in lb.roster]
 
     @pytest.mark.parametrize("name, username, rating, message", [

@@ -49,9 +49,9 @@ class TestAddTeamAtStart:
     def test_creates_a_team_with_four_core_players_in_board_order(self, league):
         t = league.tournament()
         response = league.post_team(t, "Lincoln", ratings=[1800, 1700, None, 1500])
-        assert flashed(response, "Added Lincoln A with 4 core players.")
+        assert flashed(response, "Added Lincoln 1 with 4 core players.")
         team = Team.query.one()
-        assert team.name == "Lincoln A" and team.joined_round == 1
+        assert team.name == "Lincoln 1" and team.joined_round == 1
         assert [p.name for p in team.core_players] == [f"Lincoln Player {b}" for b in range(1, 5)]
         assert [p.lichess_username for p in team.core_players][0] == "lincoln_player_1"
         assert [p.rating for p in team.core_players] == [1800, 1700, None, 1500]
@@ -63,14 +63,14 @@ class TestAddTeamAtStart:
         t = league.tournament()
         league.post_team(t, "Lincoln")
         league.post_team(t, "Lincoln", names=[f"Second {b}" for b in range(1, 5)])
-        assert sorted(team.name for team in Team.query) == ["Lincoln A", "Lincoln B"]
+        assert sorted(team.name for team in Team.query) == ["Lincoln 1", "Lincoln 2"]
 
     def test_school_name_is_matched_ignoring_case_and_spacing(self, league):
         t = league.tournament()
         league.post_team(t, "Lincoln High")
         league.post_team(t, "  lincoln   HIGH ", names=[f"Second {b}" for b in range(1, 5)])
         assert School.query.count() == 1
-        assert sorted(team.name for team in Team.query) == ["Lincoln High A", "Lincoln High B"]
+        assert sorted(team.name for team in Team.query) == ["Lincoln High 1", "Lincoln High 2"]
 
     def test_schools_are_shared_across_tournaments_but_players_are_not(self, league):
         spring, fall = league.tournament("Spring"), league.tournament("Fall")
@@ -83,7 +83,7 @@ class TestAddTeamAtStart:
     def test_requested_byes_are_saved(self, league):
         t = league.tournament()
         team_response = league.post_team(t, "Lincoln", byes={2: "half", 5: "zero"})
-        assert flashed(team_response, "Added Lincoln A")
+        assert flashed(team_response, "Added Lincoln 1")
         team = Team.query.one()
         assert league.byes_of(team) == {2: ("half", "requested"), 5: ("zero", "requested")}
 
@@ -112,7 +112,7 @@ class TestAddTeamAtStart:
         t = league.tournament()
         league.post_team(t, "Lincoln")
         page = page_text(league.get(f"/tournaments/{t.id}"))
-        assert "Lincoln A" in page
+        assert "Lincoln 1" in page
 
     def test_all_teams_added_before_round_1_are_paired_in_round_1(self, league):
         t = league.tournament()
@@ -143,7 +143,7 @@ class TestAddTeamMidTournament:
     def test_joins_at_the_first_unpaired_round_with_half_byes_for_missed_rounds(self, league, underway):
         t, _ = underway
         response = league.post_team(t, "Echo")
-        echo = league.team_named(t, "Echo A")
+        echo = league.team_named(t, "Echo 1")
         assert echo.joined_round == 3
         assert league.byes_of(echo) == {1: ("half", "late_join"), 2: ("half", "late_join")}
         assert flashed(response, "joins in round 3; rounds 1 to 2 were recorded as late-join byes (2 half-point)")
@@ -152,14 +152,14 @@ class TestAddTeamMidTournament:
         t, _ = underway
         league.generate(t, 3)  # round 3 paired, no results yet
         league.post_team(t, "Echo")
-        echo = league.team_named(t, "Echo A")
+        echo = league.team_named(t, "Echo 1")
         assert echo.joined_round == 4
         assert set(league.byes_of(echo)) == {1, 2, 3}
 
     def test_late_join_byes_count_in_standings(self, league, underway):
         t, _ = underway
         league.post_team(t, "Echo")
-        row = next(r for r in team_standings(t) if r["team"].name == "Echo A")
+        row = next(r for r in team_standings(t) if r["team"].name == "Echo 1")
         assert (row["mp"], row["gp"], row["byes"], row["played"]) == (1.0, 4.0, 2, 0)
 
     def test_late_joiner_is_paired_from_its_join_round(self, league, underway):
@@ -168,7 +168,7 @@ class TestAddTeamMidTournament:
         league.post_team(t, "Foxtrot")
         league.generate(t, 3)
         placed = {team_id for pair in league.opponents(t, 3) for team_id in pair}
-        assert {league.team_named(t, "Echo A").id, league.team_named(t, "Foxtrot A").id} <= placed
+        assert {league.team_named(t, "Echo 1").id, league.team_named(t, "Foxtrot 1").id} <= placed
         assert len(placed) == 6
 
     def test_late_joiner_with_odd_field_can_take_the_odd_bye(self, league, underway):
@@ -183,7 +183,7 @@ class TestAddTeamMidTournament:
         t, _ = underway
         league.generate(t, 3)
         league.post_team(t, "Echo")  # joins round 4, late-join bye in round 3
-        echo = league.team_named(t, "Echo A")
+        echo = league.team_named(t, "Echo 1")
         league.round_action(t, 3, "clear")
         league.generate(t, 3)
         placed = {team_id for pair in league.opponents(t, 3) for team_id in pair}
@@ -212,7 +212,7 @@ class TestAddTeamMidTournament:
 
 @pytest.fixture
 def midseason(league):
-    """Lincoln A/B, Roosevelt A/B; round 1 complete, round 2 paired."""
+    """Lincoln 1/B, Roosevelt 1/B; round 1 complete, round 2 paired."""
     t = league.tournament()
     la = league.team(t, "Lincoln", ratings=(1800,) * 4)
     lb = league.team(t, "Lincoln", ratings=(1300,) * 4)
@@ -253,14 +253,14 @@ class TestAddPlayersMidTournament:
                                           "username": borrowed.lichess_username}])
         assert flashed(response, "Team and roster updated."), flashes(response)
         assert borrowed in [e.player for e in la.roster]
-        assert borrowed.core_team == lb  # still core on Lincoln B
+        assert borrowed.core_team == lb  # still core on Lincoln 2
         assert Player.query.count() == 16
 
     def test_higher_team_core_player_cannot_join_lower_team(self, league, midseason):
         t, la, lb, *_ = midseason
         star = la.core_players[0]
         response = edit(league, lb, new=[{"player_id": star.id, "name": star.name, "username": star.lichess_username}])
-        assert flashed(response, "Lincoln A's core player cannot join the lower team Lincoln B."), flashes(response)
+        assert flashed(response, "Lincoln 1's core player cannot join the lower team Lincoln 2."), flashes(response)
         assert star not in [e.player for e in lb.roster]
 
     def test_edit_page_only_offers_eligible_existing_players(self, league, midseason):
@@ -306,7 +306,7 @@ class TestAddPlayersMidTournament:
         sub = league.player(la, "Spare")
         core = {p.id for p in la.core_players[1:]} | {sub.id}
         response = edit(league, la, core=core, remove={veteran.id})
-        assert flashed(response, "is already assigned in a Lincoln A lineup and cannot be removed.")
+        assert flashed(response, "is already assigned in a Lincoln 1 lineup and cannot be removed.")
         assert veteran in [e.player for e in la.roster]
 
     def test_unplayed_substitute_can_be_removed(self, league, midseason):
@@ -320,10 +320,10 @@ class TestAddPlayersMidTournament:
         t, la, *_ = midseason
         sub = league.player(la, "Spare")
         response = league.post(f"/tournaments/{t.id}/teams/{la.id}/roster/{sub.id}/remove", {})
-        assert flashed(response, "Removed Spare from Lincoln A's roster.")
+        assert flashed(response, "Removed Spare from Lincoln 1's roster.")
         veteran = la.core_players[0]
         response = league.post(f"/tournaments/{t.id}/teams/{la.id}/roster/{veteran.id}/remove", {})
-        assert flashed(response, "has played for Lincoln A, so they can't be removed")
+        assert flashed(response, "has played for Lincoln 1, so they can't be removed")
         assert veteran in [e.player for e in la.roster]
 
     def test_edit_player_details(self, league, midseason):
@@ -374,10 +374,10 @@ class TestAddPlayersMidTournament:
         t, la, *_ = midseason
         response = edit(league, la, school="Washington")
         assert flashed(response, "Team and roster updated.")
-        assert la.name == "Washington A"
+        assert la.name == "Washington 1"
 
     @pytest.mark.xfail(raises=IntegrityError, reason="Known bug B5: moving a team to a school that already "
-                                                "has a team with the same letter crashes (500).")
+                                                "has a team with the same number crashes (500).")
     def test_school_change_to_a_school_with_teams_does_not_crash(self, league, midseason):
         t, la, lb, ra, rb = midseason
         response = edit(league, lb, school="Roosevelt")

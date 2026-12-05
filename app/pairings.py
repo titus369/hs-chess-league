@@ -272,6 +272,15 @@ def set_round_pairings(tournament, number, slots, byes=()):
             if scored or has_players:
                 raise PairingError(f"Table{table}: the {side} team already has players or results entered, so it can't be changed.")
 
+    # Clear every changed side first: moving teams between tables one at a time
+    # would briefly list a team twice and break the one-team-per-round rule.
+    for table, (home_id, away_id) in plan.items():
+        m = matches[table]
+        if m.home_team_id != home_id:
+            m.home_team = None
+        if m.away_team_id != away_id:
+            m.away_team = None
+    db.session.flush()
     for table, (home_id, away_id) in plan.items():
         m = matches[table]
         m.home_team = teams.get(home_id)

@@ -2,8 +2,10 @@
 {% block content %}
 <p><a href="{{ url_for('main.tournament', tournament_id=t.id) }}">&larr; {{ t.name }}</a></p>
 <h1>Individual grand prix</h1>
-<p>Points from the Lichess arenas held alongside the league. Weekly arenas pay 20-12-8-6-4 to the top 5.
-The kickoff arena pays 30-18-12-9-6-5-4-3-2-1 to the top 10, plus 5-3-2 to every member of the top 3 Lichess teams who played at least one game.
+<p>Points from the Lichess arenas held alongside the league. Weekly arenas pay {{ weekly_prizes|join('-') }} to the top {{ weekly_prizes|length }}, with no team bonus.
+The kickoff team battle pays {{ kickoff_prizes|join('-') }} to the top {{ kickoff_prizes|length }}.
+The midseason team battle pays the weekly points ({{ weekly_prizes|join('-') }}).
+Both team battles also pay {{ team_bonus|join('-') }} to every member of the top {{ team_bonus|length }} Lichess teams who played at least one game.
 Everyone who played at least one game in an arena is listed, even with 0 points.
 Ties are broken by total arena points (the points scored inside the Lichess arenas).
 Players are matched to the league by Lichess username.</p>
@@ -27,7 +29,7 @@ Players are matched to the league by Lichess username.</p>
 <table border="1" cellpadding="4">
   <tr>
     <th>#</th><th>Player</th><th>School</th><th>Lichess username</th>
-    {% for e in events %}<th title="{{ e.arena_id }}">{{ e.label }}{% if e.kind == 'kickoff' %} (kickoff){% endif %}</th>{% endfor %}
+    {% for e in events %}<th title="{{ e.arena_id }}">{{ e.label }}{% if e.kind != 'weekly' %} ({{ e.kind }}){% endif %}</th>{% endfor %}
     <th>Total</th><th>Arena points (tiebreak)</th>
   </tr>
   {% for r in rows %}

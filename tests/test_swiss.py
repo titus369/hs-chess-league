@@ -416,11 +416,23 @@ class TestRatingLimits:
 
 
 class TestDropping:
-    def test_one_team_dropping_two_groups_beats_two_teams_dropping_one(self):
+    def test_odd_groups_each_send_one_team_down_one_group(self):
+        # 2 points: {1}; 1 point: {2, 3}; 0 points: {4}. Team 1 plays down to the
+        # 1-point group and team 3 plays down to the 0-point group. Those are two
+        # different groups each sending one team, which is normal.
         teams = field(4, {1: {"mp": 2}, 2: {"mp": 1}, 3: {"mp": 1}})
         s = suggest_pairings(teams, set())
-        assert pair_sets(s) == {frozenset({1, 4}), frozenset({2, 3})}
-        assert len([n for n in s.notes if "plays down" in n]) == 1
+        assert pair_sets(s) == {frozenset({1, 2}), frozenset({3, 4})}
+
+    def test_a_team_does_not_skip_a_group_when_each_group_can_float_one(self):
+        # 2 points: {1}; 1 point: {2, 3, 4, 5}; half a point: {6}.
+        # 1 plays a 1-point team and 6 plays a 1-point team; 1 does not play 6.
+        teams = field(6, {1: {"mp": 2}, 2: {"mp": 1}, 3: {"mp": 1}, 4: {"mp": 1}, 5: {"mp": 1},
+                          6: {"mp": 0.5}})
+        pairs = pair_sets(suggest_pairings(teams, set()))
+        assert frozenset({1, 6}) not in pairs
+        assert any(1 in p and p <= {1, 2, 3, 4, 5} for p in pairs)
+        assert any(6 in p and p <= {2, 3, 4, 5, 6} for p in pairs)
 
 
 class TestPlusTwo:

@@ -1,9 +1,11 @@
 """Individual grand prix: points from Lichess arenas held alongside the league.
 
 Scoring
-  * Weekly arena: ranks 1-5 earn WEEKLY_PRIZES.
-  * Kickoff arena: ranks 1-10 earn KICKOFF_PRIZES. Members of the top 3 Lichess
-    teams also earn TEAM_BONUS, but only if they played at least one game.
+  * Weekly arena: ranks 1-10 earn WEEKLY_PRIZES. No team bonus.
+  * Kickoff team battle: ranks 1-10 earn KICKOFF_PRIZES. Members of the top 3
+    Lichess teams also earn TEAM_BONUS, but only if they played at least one game.
+  * Midseason team battle: ranks 1-10 earn WEEKLY_PRIZES (the normal weekly
+    rate), plus the same TEAM_BONUS for the top 3 Lichess teams.
   * Everyone who played at least one game in an arena is listed for it, even
     with 0 grand prix points, so participation always shows.
   * A player's total is the sum over every arena. Ties are broken by the total
@@ -26,14 +28,19 @@ import requests
 from . import db
 from .models import GrandPrixEvent, GrandPrixResult, Player
 
-WEEKLY_PRIZES = [20, 12, 8, 6, 4]
-KICKOFF_PRIZES = [30, 18, 12, 9, 6, 5, 4, 3, 2, 1]
+WEEKLY_PRIZES = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+KICKOFF_PRIZES = [30, 22, 18, 15, 12, 10, 8, 6, 4, 2]
 TEAM_BONUS = [5, 3, 2]
 
+TEAM_BATTLES = ("kickoff", "midseason")   # arenas that also pay the team bonus
+
 KINDS = {
-    "weekly": "Weekly arena (top 5 score)",
-    "kickoff": "Kickoff arena (top 10 score, plus team bonus)",
+    "weekly": "Weekly arena (top 10 score)",
+    "kickoff": "Kickoff team battle (top 10 score, plus team bonus)",
+    "midseason": "Midseason team battle (top 10 score, plus team bonus)",
 }
+
+KIND_ERROR = "Choose a scoring system: weekly, kickoff or midseason."
 
 BASE_URL = "https://lichess.org/api"
 SESSION = requests.Session()
@@ -119,7 +126,7 @@ def fetch_arena_scores(arena_id, kind):
     """{username: Score} for everyone who played in an arena, fetched from Lichess."""
     individual = get_individual_results(arena_id)
     played = get_played_usernames(arena_id)
-    teams = get_team_results(arena_id) if kind == "kickoff" else None
+    teams = get_team_results(arena_id) if kind in TEAM_BATTLES else None
     return score_arena(kind, individual, teams, played)
 
 
@@ -177,12 +184,12 @@ def score_arena(kind, individual_results, team_payload=None, played_usernames=()
     """{username: Score} for everyone in one arena who played at least one game
     or earned grand prix points (0-point players included)."""
     if kind not in KINDS:
-        raise GrandPrixError("Choose a scoring system: weekly or kickoff.")
+        raise GrandPrixError(KIND_ERROR)
     prizes = KICKOFF_PRIZES if kind == "kickoff" else WEEKLY_PRIZES
     played = {normalize_username(u) for u in played_usernames}
     awards = award_by_rank(individual_results, prizes)
     bonuses = (calculate_team_bonus(individual_results, team_payload, played)
-               if kind == "kickoff" and team_payload is not None else {})
+               if kind in TEAM_BATTLES and team_payload is not None else {})
     scores = {}
     for player in individual_results:
         username = normalize_username(player.get("username"))
@@ -204,7 +211,7 @@ def add_arena(tournament, arena_id, kind, event_date, fetch=None):
     Returns (event, created)."""
     arena_id = parse_arena_id(arena_id)
     if kind not in KINDS:
-        raise GrandPrixError("Choose a scoring system: weekly or kickoff.")
+        raise GrandPrixError(KIND_ERROR)
     if event_date is None:
         raise GrandPrixError("Enter the arena's date.")
     scores = (fetch or fetch_arena_scores)(arena_id, kind)

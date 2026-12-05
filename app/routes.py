@@ -4,7 +4,16 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from sqlalchemy import func, or_
 
 from . import db
-from .grand_prix import KINDS, GrandPrixError, add_arena, grand_prix_standings, remove_arena
+from .grand_prix import (
+    KICKOFF_PRIZES,
+    KINDS,
+    TEAM_BONUS,
+    WEEKLY_PRIZES,
+    GrandPrixError,
+    add_arena,
+    grand_prix_standings,
+    remove_arena,
+)
 from .models import BOARDS, MAX_HALF_BYES, Bye, Game, Match, Player, RosterEntry, Round, School, Team, Tournament
 from .pairings import (
     PRESET_BYE_SOURCES,
@@ -99,10 +108,12 @@ def tournament(tournament_id):
     t = db.get_or_404(Tournament, tournament_id)
     join_round = first_unpaired_round(t)
     late_byes = late_join_bye_plan(join_round)
+    sort = "tiebreaks" if request.args.get("sort") == "tiebreaks" else "rating"
     return render_template(
         "tournament.html",
+        sort = sort,
         t = t,
-        standings = wallchart(t),
+        standings = wallchart(t, sort),
         schools = School.query.order_by(School.name).all(),
         join_round = join_round,
         late_byes = late_byes,
@@ -696,7 +707,8 @@ def grand_prix(tournament_id):
         return redirect(url_for("main.grand_prix", tournament_id=t.id))
 
     events, rows = grand_prix_standings(t)
-    return render_template("grand_prix.html", t=t, events=events, rows=rows, kinds=KINDS, today=date.today())
+    return render_template("grand_prix.html", t=t, events=events, rows=rows, kinds=KINDS, today=date.today(),
+                           weekly_prizes=WEEKLY_PRIZES, kickoff_prizes=KICKOFF_PRIZES, team_bonus=TEAM_BONUS)
 
 #Round Routes
 def to_team_id(value):
@@ -845,6 +857,13 @@ def save_match_lineup(match):
                 f"{core_team.name}'s core player cannot play for the lower team {team.name}."
             )
 
+    # Clear every board whose player changes first (with its result): moving players
+    # between boards one at a time would briefly list a player twice.
+    for game, side, player_id in assignments:
+        if getattr(game, f"{side}_player_id") != player_id:
+            setattr(game, f"{side}_player_id", None)
+            game.home_score = game.away_score = None
+    db.session.flush()
     for game, side, player_id in assignments:
         setattr(game, f"{side}_player_id", player_id)
     for game, home_score, away_score in scores:

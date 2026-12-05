@@ -65,6 +65,37 @@ def _migrate_match_team_columns(engine):
             connection.exec_driver_sql("PRAGMA foreign_keys=ON")
             connection.commit()
 
+def _migrate_grand_prix_kinds(engine):
+    """Let an existing database accept the "midseason" arena kind: SQLite can't
+    change a CHECK rule in place, so the table is rebuilt with the same rows."""
+    if engine.dialect.name != "sqlite":
+        return
+
+    with engine.connect() as connection:
+        row = connection.exec_driver_sql(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'grand_prix_event'"
+        ).first()
+        if row is None or "'midseason'" in row[0]:
+            return
+        new_sql = row[0].replace("CREATE TABLE grand_prix_event", "CREATE TABLE grand_prix_event_new", 1)
+        new_sql = new_sql.replace("'weekly', 'kickoff'", "'weekly', 'kickoff', 'midseason'")
+
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
+        try:
+            connection.exec_driver_sql("BEGIN")
+            connection.exec_driver_sql(new_sql)
+            connection.exec_driver_sql("INSERT INTO grand_prix_event_new SELECT * FROM grand_prix_event")
+            connection.exec_driver_sql("DROP TABLE grand_prix_event")
+            connection.exec_driver_sql("ALTER TABLE grand_prix_event_new RENAME TO grand_prix_event")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+            connection.commit()
+
 @event.listens_for(Engine, "connect")
 def _enable_sqlite_foreign_keys(dbapi_connection, connection_record):
     if isinstance(dbapi_connection, sqlite3.Connection):
@@ -96,5 +127,6 @@ def create_app(test_config=None):
     with app.app_context():
         db.create_all()
         _migrate_match_team_columns(db.engine)
+        _migrate_grand_prix_kinds(db.engine)
 
     return app

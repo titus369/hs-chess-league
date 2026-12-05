@@ -136,8 +136,7 @@ class Team(db.Model):
 
     @property
     def name(self):
-        suffix = chr(64 + self.team_number) if 1 <= self.team_number <= 26 else str(self.team_number)
-        return f"{self.school.name} {suffix}"
+        return f"{self.school.name} {self.team_number}"
 
     @property
     def avg_rating(self):
@@ -304,13 +303,13 @@ class GrandPrixEvent(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     tournament_id = db.Column(db.Integer, db.ForeignKey("tournament.id"), nullable=False)
     arena_id = db.Column(db.String(20), nullable=False)
-    kind = db.Column(db.String(8), nullable=False)
+    kind = db.Column(db.String(10), nullable=False)
     event_date = db.Column(db.Date, nullable=False)
     imported_at = db.Column(db.DateTime, default=_now, onupdate=_now)
 
     __table_args__ = (
         UniqueConstraint("tournament_id", "arena_id"),
-        CheckConstraint("kind IN ('weekly', 'kickoff')"),
+        CheckConstraint("kind IN ('weekly', 'kickoff', 'midseason')"),
     )
 
     tournament = db.relationship("Tournament", back_populates="grand_prix_events")

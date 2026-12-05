@@ -12,14 +12,14 @@ def season(league):
     t = league.tournament(name="Fall League", rounds=5)
     for school in ("Alpha", "Bravo", "Charlie", "Delta", "Echo"):
         league.post_team(t, school)
-    league.add_bye(t, 4, league.team_named(t, "Alpha A"), "half")
+    league.add_bye(t, 4, league.team_named(t, "Alpha 1"), "half")
     league.generate(t, 1)
     league.finish_round(t, 1, ["1-0", "0.5-0.5", "0-1", "1F-0F"])
     league.generate(t, 2)
     first = league.round(t, 2).paired_matches[0]
     league.lineup(first, ["1-0", None, None, None])
     league.post_team(t, "Foxtrot")
-    league.player(league.team_named(t, "Bravo A"), "Bravo Sub")
+    league.player(league.team_named(t, "Bravo 1"), "Bravo Sub")
     return t
 
 
@@ -98,6 +98,14 @@ class TestTournamentPage:
 
 
 class TestWallchartPage:
+    def test_tiebreak_column_and_sort_links(self, league, season):
+        page = page_text(league.get(f"/tournaments/{season.id}"))
+        assert "<th>Tiebreak</th>" in page and "Sort ties by tiebreak" in page
+        page = page_text(league.get(f"/tournaments/{season.id}?sort=tiebreaks"))
+        assert "Sort ties by rating" in page
+        # Anything else falls back to the rating sort.
+        assert "Sort ties by tiebreak" in page_text(league.get(f"/tournaments/{season.id}?sort=nonsense"))
+
     def test_standings_page_shows_the_wallchart(self, league, season):
         page = page_text(league.get(f"/tournaments/{season.id}"))
         assert all(f"<th>R{n}</th>" in page for n in range(1, season.num_rounds + 1))
@@ -126,20 +134,20 @@ class TestWallchartPage:
 
 class TestTeamPages:
     def test_roster_page_links_to_history_and_edit(self, league, season):
-        team = league.team_named(season, "Bravo A")
+        team = league.team_named(season, "Bravo 1")
         page = page_text(league.get(f"/tournaments/{season.id}/teams/{team.id}/roster"))
         assert f"/teams/{team.id}/history" in page and f"/teams/{team.id}/edit" in page
         assert f'href="/tournaments/{season.id}"' in page
         assert "Bravo Sub (Substitute)" in page
 
     def test_history_shows_each_round(self, league, season):
-        alpha = league.team_named(season, "Alpha A")
+        alpha = league.team_named(season, "Alpha 1")
         page = page_text(league.get(f"/tournaments/{season.id}/teams/{alpha.id}/history"))
         assert all(f"<td>{n}</td>" in page for n in range(1, 6))
         assert "Half-point bye" in page and "(requested)" in page
 
     def test_history_shows_late_join_byes(self, league, season):
-        foxtrot = league.team_named(season, "Foxtrot A")
+        foxtrot = league.team_named(season, "Foxtrot 1")
         page = page_text(league.get(f"/tournaments/{season.id}/teams/{foxtrot.id}/history"))
         assert "(late join)" in page
 
