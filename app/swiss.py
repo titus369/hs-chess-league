@@ -23,9 +23,11 @@ average core rating. "Side" is home/away, the team version of a chess color
     so several groups can each send one team down one group in the same round:
     for example 2 points -> 1 point and 1 point -> half a point.
     Anything beyond that plan is worse: a team that skips a group, or a second
-    team leaving a group that has no one to spare. It is better for ONE team to
-    drop down two groups than for TWO teams of the same group to drop down one
-    group each.                                       (29D2; league choice,
+    team leaving a group that has no one to spare. A team that skips groups
+    always costs more than the whole chain of one-group floats it would replace,
+    however many groups there are (clarified 2026-12-11).
+    It is better for ONE team to drop down two groups than for TWO teams of
+    the same group to drop down one group each.       (29D2; league choice,
                                                          clarified 2026-12-04)
  5. Same school inside a strong score group: if both teams are at "plus two"
     or better (at least two more match wins than losses; a draw or half-point
@@ -107,9 +109,7 @@ SECOND_BYE = 10**27              # rule 1
 SAME_SCHOOL_MOVE = 10**25        # rule 2: worth a team leaving its score group
 SAME_SCHOOL_LEADERS = 0          # rule 2 exception: the only two undefeated leaders
 BYE_PER_HALF_POINT = 10**23      # rule 3
-DROPPED_TEAM = 10**21            # rule 4: a planned float (an odd group sends its lowest team down one group)
-UNPLANNED_DROP = 3 * 10**21      # rule 4: any other team paired outside its score group
-EXTRA_GROUP = 10**18             # rule 4: per extra group a dropped team falls
+DROPPED_TEAM = 10**21            # rule 4: one planned float; an unplanned pairing costs (groups apart + 2) of these
 SAME_SCHOOL = 10**16             # rule 5: both at plus two; rearrange, never move
 BYE_RANK_STEP = 10**14           # rule 6: per rank above the bottom team
 THIRD_IN_A_ROW = 10**12          # rule 7
@@ -257,7 +257,9 @@ def _pair_cost(a, b, ctx):
     else:
         up, lo = (a, b) if a.mp > b.mp else (b, a)
         planned = levels == 1 and ctx["outgoing"][up.mp]
-        cost += (DROPPED_TEAM if planned else UNPLANNED_DROP) + EXTRA_GROUP * (levels - 1)
+        # A team that skips groups costs more than the whole chain of planned
+        # one-group floats it replaces, however long that chain is.
+        cost += DROPPED_TEAM if planned else DROPPED_TEAM * (levels + 2)
         # Rating limits on choosing a different floater or float opponent.
         cost += RATING_POINT * _rating_gap(up, ctx["float_out"][up.mp])
         cost += RATING_POINT * _rating_gap(lo, ctx["float_in"][lo.mp])

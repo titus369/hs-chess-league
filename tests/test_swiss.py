@@ -424,6 +424,15 @@ class TestDropping:
         s = suggest_pairings(teams, set())
         assert pair_sets(s) == {frozenset({1, 2}), frozenset({3, 4})}
 
+    def test_a_long_chain_of_one_group_floats_beats_one_team_skipping_every_group(self):
+        # 4 points: {1}; 3: {2, 3}; 2: {4, 5}; 1: {6, 7}; 0: {8}. Each odd group sends one
+        # team down one group (1 plays 2, 3 plays 4, 5 plays 6, 7 plays 8). That is four
+        # small floats, and it must still beat team 1 playing team 8 (four groups apart).
+        teams = field(8, {1: {"mp": 4}, 2: {"mp": 3}, 3: {"mp": 3}, 4: {"mp": 2}, 5: {"mp": 2},
+                          6: {"mp": 1}, 7: {"mp": 1}})
+        pairs = pair_sets(suggest_pairings(teams, set()))
+        assert pairs == {frozenset({1, 2}), frozenset({3, 4}), frozenset({5, 6}), frozenset({7, 8})}
+
     def test_a_team_does_not_skip_a_group_when_each_group_can_float_one(self):
         # 2 points: {1}; 1 point: {2, 3, 4, 5}; half a point: {6}.
         # 1 plays a 1-point team and 6 plays a 1-point team; 1 does not play 6.
