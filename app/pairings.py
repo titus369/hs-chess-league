@@ -3,7 +3,7 @@ from sqlalchemy.orm import selectinload
 from . import db
 from .models import BOARDS, MAX_HALF_BYES, Bye, Game, Match, Round
 from .rosters import seeded_teams
-from .standings import team_standings
+from .standings import load_rounds, team_standings
 from .swiss import Entrant, suggest_pairings
 
 BYE_TYPES = ("full", "half","zero")
@@ -40,16 +40,32 @@ def round_has_pairings(rd):
     )
 
 
-def round_lock_problem(tournament, number):
-    """Why round `number` can't be changed, or None. A round is locked once any
-    later round is paired; the director unlocks it by clearing the later rounds,
-    starting with the latest."""
+def latest_paired_round_after(tournament, number):
+    """The highest round after `number` that has been paired, or None."""
     later = (
         Round.query.filter(Round.tournament_id == tournament.id, Round.number > number)
         .order_by(Round.number.desc())
         .all()
     )
-    latest = next((rd.number for rd in later if round_has_pairings(rd)), None)
+    return next((rd.number for rd in later if round_has_pairings(rd)), None)
+
+
+def later_rounds_note(tournament, number):
+    """A note for the director after a result, lineup or bye in round `number`
+    changes while later rounds are already paired, or None."""
+    latest = latest_paired_round_after(tournament, number)
+    if latest is None:
+        return None
+    rounds = f"Round {latest} was" if latest == number + 1 else f"Rounds {number + 1} to {latest} were"
+    return f"{rounds} already paired using the earlier results; those pairings were not changed."
+
+
+def round_lock_problem(tournament, number):
+    """Why round `number`'s team pairings can't be changed, or None. A round is
+    locked once any later round is paired; the director unlocks it by clearing the
+    later rounds, starting with the latest. Lineups, results and byes can still
+    be corrected in a locked round."""
+    latest = latest_paired_round_after(tournament, number)
     if latest is None:
         return None
     steps = f"round {latest}" if latest == number + 1 else f"rounds {latest} down to {number + 1}, starting with round {latest}"
@@ -66,7 +82,7 @@ def require_round_unlocked(tournament, number):
 def first_unpaired_round(tournament):
     """The round a team added now would first play in: the earliest round with no
     pairings. num_rounds + 1 if every round has been paired."""
-    paired = {rd.number for rd in tournament.rounds if round_has_pairings(rd)}
+    paired = {rd.number for rd in load_rounds(tournament) if round_has_pairings(rd)}
     return next((n for n in range(1, tournament.num_rounds + 1) if n not in paired), tournament.num_rounds + 1)
 
 
@@ -114,25 +130,28 @@ def get_round(tournament, number):
     return Round.query.filter_by(tournament_id=tournament.id, number=number).first()
 
 def round_pairings(tournament, number):
-    rd = get_round(tournament, number)
-    return sorted(rd.matches, key=lambda m: m.table_number) if rd else []
+    """A round's tables in table order, with their games loaded in one query."""
+    return (
+        Match.query.join(Round, Match.round_id == Round.id)
+        .filter(Round.tournament_id == tournament.id, Round.number == number)
+        .options(selectinload(Match.games))
+        .order_by(Match.table_number)
+        .all()
+    )
+
+def team_match(rd, team):
+    """The table `team` plays at in round `rd`, or None (also when rd is None)."""
+    return next((m for m in rd.matches if team.id in (m.home_team_id, m.away_team_id)), None) if rd else None
+
+
+def team_bye(rd, team):
+    """`team`'s bye in round `rd`, or None (also when rd is None)."""
+    return next((b for b in rd.byes if b.team_id == team.id), None) if rd else None
+
 
 def round_byes(tournament, number):
     rd = get_round(tournament, number)
     return list(rd.byes) if rd else []
-
-def all_pairings(tournament):
-    rounds = (
-        Round.query.filter_by(tournament_id=tournament.id)
-        .order_by(Round.number)
-        .options(selectinload(Round.matches))
-        .all()
-    )
-
-    return {
-        rd.number: sorted(rd.matches, key=lambda m: m.table_number)
-        for rd in rounds if rd.matches
-    }
 
 def create_round(tournament, number, num_tables):
     if not 1 <= number <= tournament.num_rounds:
@@ -257,7 +276,7 @@ def set_round_pairings(tournament, number, slots, byes=()):
 
         source = entry[2] if len(entry) > 2 and entry[2] else DEFAULT_SOURCE[bye_type]
         claim(team_id, f"a {bye_type} bye")
-        if (bye_type == "half" and source in ("requested", "late_join") and _half_byes_used(tournament, number, team_id) >= MAX_HALF_BYES):
+        if (bye_type == "half" and source in ("requested", "late_join") and half_byes_used(tournament, number, team_id) >= MAX_HALF_BYES):
             bye_type, source = "zero", "requested"
             warnings.append(f"{teams[team_id].name} already has {MAX_HALF_BYES} half-point byes, so this is defaulted as a zero-point bye.")
         bye_plan.append((team_id, bye_type, source))
@@ -359,7 +378,9 @@ def _other_matches(rd):
         .all()
     )
 
-def _half_byes_used(tournament, number, team_id):
+def half_byes_used(tournament, number, team_id):
+    """Half-point byes a team has requested or got for joining late, in rounds
+    other than `number`. A team may have at most MAX_HALF_BYES of these."""
     return (
         Bye.query.join(Round, Bye.round_id == Round.id)
         .filter(
@@ -367,7 +388,7 @@ def _half_byes_used(tournament, number, team_id):
             Round.number != number,
             Bye.team_id == team_id,
             Bye.bye_type == "half",
-            Bye.source.in_(("requested", "late_join")),
+            Bye.source.in_(PRESET_BYE_SOURCES),
         )
         .count()
     )

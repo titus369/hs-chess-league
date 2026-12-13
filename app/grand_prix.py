@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 
 import chess.pgn
 import requests
+from sqlalchemy.orm import joinedload, selectinload
 
 from . import db
 from .models import GrandPrixEvent, GrandPrixResult, Player
@@ -253,9 +254,15 @@ def grand_prix_standings(tournament):
     """(events, rows): rows sorted by grand prix total, then total arena score;
     players equal on both share a rank. Each row's player is the league player
     with that Lichess username, or None."""
-    events = list(tournament.grand_prix_events)
+    events = (
+        GrandPrixEvent.query.filter_by(tournament_id=tournament.id)
+        .options(selectinload(GrandPrixEvent.results))
+        .order_by(GrandPrixEvent.event_date, GrandPrixEvent.id)
+        .all()
+    )
     players = {}
-    for p in sorted(Player.query.filter_by(tournament_id=tournament.id), key=lambda p: p.id):
+    query = Player.query.filter_by(tournament_id=tournament.id).options(joinedload(Player.school))
+    for p in query.order_by(Player.id):
         players.setdefault(normalize_username(p.lichess_username), p)
 
     rows = {}

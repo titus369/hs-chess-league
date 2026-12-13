@@ -2,8 +2,13 @@
 {% block content %}
 <p><a href="{{ url_for('main.tournament', tournament_id=t.id) }}">&larr; {{ t.name }}</a></p>
 <h1>Round {{ number }} pairings</h1>
+<p>Rounds:
+  {% for n, status in round_status.items() %}
+  {% if n == number %}<b>{{ n }}</b>{% else %}<a href="{{ url_for('main.round_page', tournament_id=t.id, number=n) }}">{{ n }}</a>{% endif %}{% if status %} ({{ status }}){% endif %}{{ " | " if not loop.last }}
+  {% endfor %}
+</p>
 {% set locked = lock_problem is not none %}
-{% if locked %}<p><b>Round locked:</b> {{ lock_problem }}</p>
+{% if locked %}<p><b>Pairings locked:</b> {{ lock_problem }} Lineups and results below can still be corrected.</p>
 {% elif pairing_block %}<p><b>Pairing locked:</b> {{ pairing_block }}</p>{% endif %}
 
 {% if not matches %}
@@ -144,7 +149,7 @@
   <input type="hidden" name="match_id" value="{{ m.id }}">
   <p>
     <textarea class="paste-box" rows="4" cols="90" placeholder="Paste table {{ m.table_number }}'s rows from Google Sheets here"></textarea><br>
-    <button type="button" class="paste-fill"{% if locked %} disabled{% endif %}>Fill table</button>
+    <button type="button" class="paste-fill">Fill table</button>
     <span class="paste-status"></span>
   </p>
   <table border="1" cellpadding="4">
@@ -165,7 +170,7 @@
     </tr>
     {% endfor %}
   </table>
-  <button{% if locked %} disabled{% endif %}>Save table {{ m.table_number }} lineup</button>
+  <button>Save table {{ m.table_number }} lineup</button>
 </form>
 {% else %}
 <p>Assign both teams above before entering this table's lineup.</p>

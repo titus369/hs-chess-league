@@ -2,23 +2,25 @@ from collections import defaultdict
 
 from sqlalchemy.orm import joinedload, selectinload
 
-from .models import BOARDS, Game, Match, Round, match_points_for
+from .models import BOARDS, Game, Match, Player, Round, match_points_for
+from .rosters import load_teams
+
+
+def load_rounds(tournament, before_round=None):
+    """A tournament's rounds in order, with their tables, games and byes loaded in
+    a few queries (rounds before `before_round` only, if given)."""
+    query = (
+        Round.query.filter_by(tournament_id=tournament.id)
+        .order_by(Round.number)
+        .options(selectinload(Round.matches).selectinload(Match.games), selectinload(Round.byes))
+    )
+    if before_round is not None:
+        query = query.filter(Round.number < before_round)
+    return query.all()
 
 
 def team_standings(tournament, before_round=None, sort="rating"):
-    rounds_query = (
-        Round.query.filter_by(tournament_id = tournament.id)
-        .order_by(Round.number)
-        .options(
-            selectinload(Round.matches).selectinload(Match.games),
-            selectinload(Round.byes),
-        )
-    )
-    if before_round is not None:
-        rounds_query = rounds_query.filter(Round.number < before_round)
-    rounds = rounds_query.all()
-
-    return build_team_standings(tournament.teams, rounds, sort)
+    return build_team_standings(load_teams(tournament.id), load_rounds(tournament, before_round), sort)
 
 def build_team_standings(teams, rounds, sort="rating"):
     """One row per team, ranked 1..N by row position (the rank is the row, not a place).
@@ -74,7 +76,8 @@ def board_standings(tournament):
         Game.query.join(Match, Game.match_id == Match.id)
         .join(Round, Match.round_id == Round.id)
         .filter(Round.tournament_id == tournament.id, Game.home_score.isnot(None))
-        .options(joinedload(Game.home_player), joinedload(Game.away_player))
+        .options(joinedload(Game.home_player).joinedload(Player.school),
+                 joinedload(Game.away_player).joinedload(Player.school))
         .all()
     )
     return build_board_standings(games)
@@ -104,16 +107,8 @@ RESULT_LETTER = {1.0: "W", 0.5: "D", 0.0: "L"}
 
 def wallchart(tournament, sort="rating"):
     """Team standings plus, for each team, one cell per round of the tournament."""
-    rounds = (
-        Round.query.filter_by(tournament_id=tournament.id)
-        .order_by(Round.number)
-        .options(
-            selectinload(Round.matches).selectinload(Match.games),
-            selectinload(Round.byes),
-        )
-        .all()
-    )
-    standings = build_team_standings(tournament.teams, rounds, sort)
+    rounds = load_rounds(tournament)
+    standings = build_team_standings(load_teams(tournament.id), rounds, sort)
     return build_wallchart(standings, rounds, tournament.num_rounds)
 
 

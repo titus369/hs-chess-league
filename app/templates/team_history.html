@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<p><a href="{{ url_for('main.tournament', tournament_id=t.id) }}">&larr; {{ t.name }}</a></p>
+<p><a href="{{ url_for('main.teams', tournament_id=t.id) }}">&larr; {{ t.name }}: teams and byes</a></p>
 <h1>{{ team.name }} round-by-round history</h1>
 <p><a href="{{ url_for('main.team_roster', tournament_id=t.id, team_id=team.id) }}">View team roster</a></p>
 

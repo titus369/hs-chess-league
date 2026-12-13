@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="{{ url_for('main.tournament', tournament_id=t.id) }}">&larr; {{ t.name }}</a></p>
+<h1>Teams and byes</h1>
+<p>Teams in seed order (average rating of the 4 core players; unrated players count as 100).
+Open a team to edit its roster or to add, change or remove its byes in any round.</p>
+<table border="1" cellpadding="4">
+  <tr><th>Seed</th><th>Team</th><th>Rating</th><th>Core players</th><th>Joined</th><th>Byes</th><th></th></tr>
+  {% for s in seeds %}
+  <tr>
+    <td>{{ s.number }}</td>
+    <td><a href="{{ url_for('main.team_roster', tournament_id=t.id, team_id=s.team.id) }}">{{ s.team.name }}</a></td>
+    <td>{{ '%.2f'|format(s.avg_rating) }}</td>
+    <td>{{ s.core_count }}</td>
+    <td>Round {{ s.team.joined_round }}</td>
+    <td>{% for n, bye_type in byes.get(s.team.id, []) %}R{{ n }} {{ bye_type }}{{ ", " if not loop.last }}{% else %}&ndash;{% endfor %}</td>
+    <td>
+      <a href="{{ url_for('main.team_roster', tournament_id=t.id, team_id=s.team.id) }}">Roster and byes</a> &middot;
+      <a href="{{ url_for('main.edit_team', tournament_id=t.id, team_id=s.team.id) }}">Edit</a> &middot;
+      <a href="{{ url_for('main.team_history', tournament_id=t.id, team_id=s.team.id) }}">History</a>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7">No teams yet.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Add team</h2>
+{% if join_round > t.num_rounds %}
+<p>Every round has been paired, so no more teams can join.</p>
+{% else %}
+{% if late_byes %}
+<p><b>Late entry:</b> a team added now joins in round {{ join_round }}.
+  {% if join_round == 2 %}Round 1 is{% else %}Rounds 1&ndash;{{ join_round - 1 }} are{% endif %} recorded as late-join byes:
+  {% for n, bye_type in late_byes %}round {{ n }} {{ bye_type }}-point{{ ", " if not loop.last else "." }}{% endfor %}
+  Late-join half-point byes count toward the {{ max_half_byes }} half-point bye limit.</p>
+{% endif %}
+<form method="post" action="{{ url_for('main.add_team', tournament_id=t.id) }}">
+    <label>School <input name="school" list="schools" required></label>
+    <datalist id="schools">{% for s in schools %}<option value="{{ s.name }}">{% endfor %}</datalist>
+    <fieldset>
+        <legend>Core Players (listed in board order, strongest first)</legend>
+        <p>
+            Paste the 4 core players from Google Sheets (Name, Lichess username, Rating; a leading board-number column and a header row are fine), then click <b>Fill players</b>.<br>
+            <textarea id="core-paste" rows="4" cols="70" placeholder="Paste rows from Google Sheets here"></textarea><br>
+            <button type="button" id="core-paste-fill">Fill players</button>
+            <span id="core-paste-status"></span>
+        </p>
+        <table>
+            <thead>
+                <tr><th>Board</th><th>Name</th><th>Lichess Username</th><th>Rating</th></tr>
+            </thead>
+            <tbody id="core-rows">
+                {% for board in range(1, 5) %}
+                <tr>
+                    <td>{{  board  }}</td>
+                    <td><input name="name" required></td>
+                    <td><input name ="lichess_username" required></td>
+                    <td><input name = "rating"></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </fieldset>
+    <fieldset>
+        <legend>Requested byes</legend>
+        {% if half_byes_left > 0 %}
+        <p>Request up to {{ half_byes_left }} half-point bye{{ 's' if half_byes_left != 1 }}{% if late_byes %} (after late-join byes){% endif %}, or choose zero-point byes.</p>
+        {% else %}
+        <p>This team has used its half-point byes as late-join byes; only zero-point byes can be requested.</p>
+        {% endif %}
+        {% for round_number in range(join_round, t.num_rounds + 1) %}
+        <label>
+            Round {{ round_number }}
+            <select name="bye_round_{{ round_number }}">
+                <option value="">No request</option>
+                <option value="half">Half-point bye</option>
+                <option value="zero">Zero-point bye</option>
+            </select>
+        </label>
+        {% endfor %}
+    </fieldset>
+    <button>Add team</button>
+</form>
+{% endif %}
+
+<script>
+  document.getElementById("core-paste-fill")?.addEventListener("click", () => {
+    const header = /^(board|name|username|lichess( username)?|rating)$/i;
+    const rows = document.getElementById("core-paste").value.split(/\r?\n/)
+      .map((line) => line.split("\t").map((cell) => cell.trim()))
+      .filter((cells) => cells.some((c) => c) && !cells.some((c) => header.test(c)))
+      .map((cells) => (cells.length >= 4 && /^\d+$/.test(cells[0]) ? cells.slice(1) : cells));
+    const inputs = [...document.querySelectorAll("#core-rows tr")].map((tr) => tr.querySelectorAll("input"));
+    inputs.forEach(([name, username, rating], i) => {
+      const [n = "", u = "", r = ""] = rows[i] || [];
+      name.value = n;
+      username.value = u;
+      rating.value = /^\d+$/.test(r) ? r : "";
+    });
+    const notes = [];
+    if (rows.length > inputs.length) notes.push(`only the first ${inputs.length} rows were used`);
+    if (rows.some((cells) => cells[2] && !/^\d+$/.test(cells[2]))) notes.push("non-numeric ratings were left blank");
+    document.getElementById("core-paste-status").textContent =
+      `Filled ${Math.min(rows.length, inputs.length)} of ${inputs.length} players` + (notes.length ? ` (${notes.join("; ")}).` : ".");
+  });
+</script>
+{% endblock %}

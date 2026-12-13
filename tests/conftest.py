@@ -26,9 +26,9 @@ import pytest
 from helpers import flashed, flashes
 
 from app import create_app, db
+from app.lineups import RESULTS
 from app.models import BOARDS, Bye, Player, RosterEntry, Round, School, Team, Tournament
 from app.pairings import create_round, set_round_pairings
-from app.routes import RESULTS
 
 
 @pytest.fixture

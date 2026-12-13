@@ -416,22 +416,35 @@ class TestRoundLock:
         assert flashed(response, "Round 1 is locked"), flashes(response)
         assert tables(league, t, 1) == before and league.round(t, 1).is_complete
 
-    def test_results_cannot_be_changed(self, league, two_rounds):
+    def test_results_can_still_be_corrected(self, league, two_rounds):
         t, (a, *_) = two_rounds
         match = league.match_of(t, 1, a)
-        before = [g.result_code for g in match.games]
+        round_2 = [(m.home_team_id, m.away_team_id) for m in league.round(t, 2).matches]
         response = league.lineup(match, ["0-1"] * 4)
-        assert flashed(response, "Round 1 is locked")
-        assert [g.result_code for g in match.games] == before
+        assert flashed(response, "Table 1 lineup saved.")
+        assert flashed(response, "Round 2 was already paired using the earlier results; those pairings were not changed.")
+        assert [g.result_code for g in match.games] == ["0-1"] * 4
+        assert [(m.home_team_id, m.away_team_id) for m in league.round(t, 2).matches] == round_2
 
-    def test_locked_round_page_shows_banner_and_disables_buttons(self, league, two_rounds):
+    def test_a_player_can_be_corrected_two_rounds_later(self, league, two_rounds):
+        t, (a, *_) = two_rounds
+        league.finish_round(t, 2)
+        league.generate(t, 3)
+        match = league.match_of(t, 1, a)
+        home = [p.id for p in match.home_team.core_players]
+        home[1], home[2] = home[2], home[1]
+        response = league.lineup(match, [g.result_code for g in match.games], home=home)
+        assert flashed(response, "Rounds 2 to 3 were already paired")
+        assert [g.home_player_id for g in match.games] == home
+
+    def test_locked_round_page_shows_banner_and_disables_pairing_buttons(self, league, two_rounds):
         t, _ = two_rounds
         page = page_text(league.get(f"/tournaments/{t.id}/rounds/1"))
-        assert "Round locked:" in page
+        assert "Pairings locked:" in page and "Lineups and results below can still be corrected." in page
         assert "<button disabled>Save pairings</button>" in page
         assert 'type="submit" disabled>Clear this round</button>' in page
-        assert "<button disabled>Save table 1 lineup</button>" in page
-        assert "Round locked:" not in page_text(league.get(f"/tournaments/{t.id}/rounds/2"))
+        assert "<button>Save table 1 lineup</button>" in page
+        assert "Pairings locked:" not in page_text(league.get(f"/tournaments/{t.id}/rounds/2"))
 
     def test_clearing_the_later_round_unlocks_and_allows_a_correction(self, league, two_rounds):
         t, (a, *_) = two_rounds

@@ -1,5 +1,5 @@
-"""Seeding (pairing numbers) and roster reports."""
-from app.rosters import CORE_SIZE, format_roster_report, pairing_numbers, roster_report, seeded_teams
+"""Seeding (pairing numbers) and the roster report used on team pages."""
+from app.rosters import CORE_SIZE, roster_report, seeded_teams
 
 
 def test_teams_are_seeded_by_average_core_rating(league):
@@ -43,13 +43,6 @@ def test_seeds_only_include_this_tournament(league):
     assert [s.team.name for s in seeded_teams(t1.id)] == ["Alpha 1"]
 
 
-def test_pairing_numbers(league):
-    t = league.tournament()
-    weak = league.team(t, "Weak", ratings=(900,) * 4)
-    strong = league.team(t, "Strong", ratings=(1900,) * 4)
-    assert pairing_numbers(t.id) == {strong.id: 1, weak.id: 2}
-
-
 def test_roster_report_lists_core_and_substitutes(league):
     t = league.tournament()
     league.team(t, "Lincoln")
@@ -74,11 +67,3 @@ def test_roster_report_names_the_core_team_of_a_borrowed_player(league):
     db.session.commit()
     line = next(line for line in roster_report(t.id)[0].players if not line.is_core)
     assert line.core_team == "Lincoln 2"
-
-
-def test_format_roster_report(league):
-    t = league.tournament()
-    league.team(t, "Lincoln", ratings=(1600, None, 1400, 1300))
-    text = format_roster_report(roster_report(t.id))
-    assert text.startswith("#1  Lincoln 1")
-    assert "unrated" in text and "CORE" in text

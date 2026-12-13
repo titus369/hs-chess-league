@@ -335,11 +335,11 @@ class TestStandings:
 
 class TestGrandPrixPage:
     def url(self, t):
-        return f"/tournaments/{t.id}/grand-prix"
+        return f"/tournaments/{t.id}/standings/grand-prix"
 
-    def test_linked_from_the_tournament_page(self, league):
+    def test_is_a_tab_of_the_standings(self, league):
         t = league.tournament()
-        assert self.url(t) in page_text(league.get(f"/tournaments/{t.id}"))
+        assert self.url(t) in page_text(league.get(f"/tournaments/{t.id}/standings/team"))
 
     def test_empty_page(self, league):
         page = page_text(league.get(self.url(league.tournament())))
@@ -418,7 +418,7 @@ class TestGrandPrixPage:
     def test_unknown_action_and_missing_tournament(self, league):
         t = league.tournament()
         assert flashed(league.post(self.url(t), {"action": "nope"}), "Unknown grand prix action")
-        assert league.get("/tournaments/999/grand-prix").status_code == 404
+        assert league.get("/tournaments/999/standings/grand-prix").status_code == 404
 
 
 class TestScript:

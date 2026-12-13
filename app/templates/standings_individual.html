@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "_standings_tabs.html" %}
+<h2>Board {{ board }} standings</h2>
+<p>Board:
+  {% for b in boards %}
+  {% if b == board %}<b>{{ b }}</b>{% else %}<a href="{{ url_for('main.standings_individual', tournament_id=t.id, board=b) }}">{{ b }}</a>{% endif %}{{ " | " if not loop.last }}
+  {% endfor %}
+</p>
+<p>Each player is listed once, on the highest-numbered board they have played (board 4 over board 1). All their points count. Players are ranked by total points.</p>
+<table border="1" cellpadding="4">
+  <tr><th>#</th><th>Player</th><th>School</th><th>Points</th><th>Games</th></tr>
+  {% for s in rows %}
+  <tr>
+    <td>{{ loop.index }}</td><td>{{ s.player.name }}</td><td>{{ s.player.school.name }}</td>
+    <td>{{ '%g'|format(s.points) }}</td><td>{{ s.games }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5">No games yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

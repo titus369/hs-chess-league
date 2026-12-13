@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "_standings_tabs.html" %}
+<h2>Team standings</h2>
+<p>Wallchart: teams in standings order, with each round's opponent (by line number), side (H = home, A = away) and result (W/D/L, game points for&ndash;against).
+Teams are ranked by match points; the rank is the row, so it can change as results come in.
+Teams on equal match points are ordered by
+{% if sort == 'tiebreaks' %}tiebreak, then rating. <a href="{{ url_for('main.standings_team', tournament_id=t.id) }}">Sort ties by rating</a>
+{% else %}rating. <a href="{{ url_for('main.standings_team', tournament_id=t.id, sort='tiebreaks') }}">Sort ties by tiebreak</a>{% endif %}.
+Tiebreak = for each match, your game points &times; the opponent's current match points (byes add 0).</p>
+<table border="1" cellpadding="4">
+  <tr>
+    <th>Line</th><th>Rank</th><th>Team</th><th>Rating</th><th>Played</th><th>Byes</th><th>MP</th><th>GP</th><th>Tiebreak</th>
+    {% for n in range(1, t.num_rounds + 1) %}<th>R{{ n }}</th>{% endfor %}
+  </tr>
+  {% for r in standings %}
+  <tr>
+    <td>{{ r.line }}</td>
+    <td>{{ r.rank }}</td>
+    <td><a href="{{ url_for('main.team_history', tournament_id=t.id, team_id=r.team.id) }}">{{ r.team.name }}</a></td>
+    <td>{{ '%.1f'|format(r.team.avg_rating) }}</td>
+    <td>{{ r.played }}</td><td>{{ r.byes }}</td>
+    <td>{{ '%g'|format(r.mp) }}</td><td>{{ '%g'|format(r.gp) }}</td><td>{{ '%g'|format(r.tb) }}</td>
+    {% for c in r.rounds %}
+    {% if c is none %}<td></td>
+    {% elif c.kind == 'bye' %}<td style="white-space: nowrap">{{ c.bye_type|capitalize }} bye (+{{ '%g'|format(c.points) }})</td>
+    {% else %}<td style="white-space: nowrap" title="{{ 'Home' if c.side == 'H' else 'Away' }} vs {{ c.opponent.name }}">
+      {% if c.result %}<b>{{ c.result }}</b> {{ c.score }}{% else %}<i>not played</i>{% endif %}<br>
+      {{ c.side }} vs #{{ c.line }} {{ c.opponent.name }}
+    </td>
+    {% endif %}
+    {% endfor %}
+  </tr>
+  {% else %}
+  <tr><td colspan="{{ 9 + t.num_rounds }}">No teams yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

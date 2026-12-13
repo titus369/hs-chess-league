@@ -21,15 +21,21 @@ class TeamSeed:
     def is_complete(self):
         return self.core_count == CORE_SIZE
 
+def load_teams(tournament_id):
+    """A tournament's teams with school, roster and players loaded in a few
+    queries, so ratings and names can be read without one query per player."""
+    return (
+        Team.query.filter_by(tournament_id=tournament_id)
+        .options(joinedload(Team.school), selectinload(Team.roster).joinedload(RosterEntry.player))
+        .order_by(Team.id)
+        .all()
+    )
+
 def seeded_teams(tournament_id):
-    teams = (Team.query.filter_by(tournament_id = tournament_id).options(joinedload(Team.school), selectinload(Team.roster).joinedload(RosterEntry.player),).all())
+    teams = load_teams(tournament_id)
 
     teams.sort(key=lambda t: (-t.avg_rating, t.team_number, t.id))
     return [TeamSeed(number=i, team=t, avg_rating=t.avg_rating, core_count=len(t.core_players)) for i, t in enumerate(teams, start=1)]
-
-def pairing_numbers(tournament_id):
-    return {s.team.id: s.number for s in seeded_teams(tournament_id)}
-
 
 @dataclass(frozen=True)
 class RosterLine:
@@ -83,16 +89,3 @@ def roster_report(tournament_id):
         )
 
     return report
-
-def format_roster_report(report):
-    out = []
-    for t in report:
-        note = "" if t.core_count == CORE_SIZE else f"  ** only {t.core_count} core **"
-        out.append(f"#{t.number}  {t.team_name}   avg {t.avg_rating:.1f}{note}")
-        for p in t.players:
-            tag = "CORE" if p.is_core else "sub"
-            rating = str(p.rating) if p.rating is not None else "unrated"
-            elsewhere = f"   (core on {p.core_team})" if not p.is_core and p.core_team else ""
-            out.append(f"    {tag:<5}{p.name:<24}{rating:>8}   lichess: {p.lichess_username}{elsewhere}")
-        out.append("")
-    return "\n".join(out)

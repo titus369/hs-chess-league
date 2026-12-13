@@ -24,8 +24,11 @@ def season(league):
 
 
 def all_urls(t):
-    urls = ["/", "/tournaments/new", f"/tournaments/{t.id}", f"/tournaments/{t.id}/boards",
-            f"/tournaments/{t.id}/grand-prix"]
+    base = f"/tournaments/{t.id}"
+    urls = ["/", "/tournaments/new", base, f"{base}/settings", f"{base}/pairings", f"{base}/teams",
+            f"{base}/standings", f"{base}/standings/team", f"{base}/standings/team?sort=tiebreaks",
+            f"{base}/standings/grand-prix"]
+    urls += [f"{base}/standings/individual?board={b}" for b in range(1, 5)]
     urls += [f"/tournaments/{t.id}/rounds/{n}" for n in range(1, t.num_rounds + 1)]
     for team in t.teams:
         urls += [f"/tournaments/{t.id}/teams/{team.id}/{page}" for page in ("roster", "history", "edit")]
@@ -47,7 +50,11 @@ def test_every_page_renders_for_an_empty_tournament(league):
 
 @pytest.mark.parametrize("path", [
     "/tournaments/999",
-    "/tournaments/999/boards",
+    "/tournaments/999/settings",
+    "/tournaments/999/pairings",
+    "/tournaments/999/teams",
+    "/tournaments/999/standings/team",
+    "/tournaments/999/standings/individual",
     "/tournaments/{t}/rounds/0",
     "/tournaments/{t}/rounds/6",
     "/tournaments/{t}/teams/999/roster",
@@ -88,26 +95,91 @@ class TestIndexAndNewTournament:
         assert Tournament.query.count() == 0
 
 
-class TestTournamentPage:
-    def test_shows_standings_and_links(self, league, season):
+class TestTournamentDashboard:
+    def test_links_to_each_area(self, league, season):
         page = page_text(league.get(f"/tournaments/{season.id}"))
-        assert "Team standings" in page and "Individual board standings" in page
-        assert all(f"Round {n}</a>" in page for n in range(1, 6))
+        assert "6 teams" in page and "5 rounds" in page and "current round: 2" in page
+        for path in ("settings", "pairings", "standings", "teams"):
+            assert f'href="/tournaments/{season.id}/{path}"' in page
+
+    def test_index_links_to_the_dashboard(self, league, season):
+        assert f'href="/tournaments/{season.id}"' in page_text(league.get("/"))
+
+
+class TestSettings:
+    def url(self, t):
+        return f"/tournaments/{t.id}/settings"
+
+    def test_rename_and_add_rounds(self, league, season):
+        response = league.post(self.url(season), {"name": "Winter League", "num_rounds": "7"})
+        assert flashed(response, "Settings saved.")
+        assert (season.name, season.num_rounds) == ("Winter League", 7)
+        assert league.get(f"/tournaments/{season.id}/rounds/7").status_code == 200
+
+    def test_rounds_cannot_drop_below_a_round_in_use(self, league, season):
+        # Alpha 1 has a requested bye in round 4.
+        response = league.post(self.url(season), {"name": "Fall League", "num_rounds": "3"})
+        assert flashed(response, "Round 4 already has tables or byes, so the tournament needs at least 4 rounds.")
+        assert season.num_rounds == 5
+        league.post(self.url(season), {"name": "Fall League", "num_rounds": "4"})
+        assert season.num_rounds == 4
+
+    @pytest.mark.parametrize("form, message", [
+        ({"name": "", "num_rounds": "5"}, "Give the tournament a name."),
+        ({"name": "X", "num_rounds": "0"}, "Rounds must be at least 1."),
+    ])
+    def test_invalid_settings(self, league, season, form, message):
+        assert flashed(league.post(self.url(season), form), message)
+        assert (season.name, season.num_rounds) == ("Fall League", 5)
+
+
+class TestPairingsButton:
+    def test_opens_the_round_being_played(self, league, season):
+        response = league.get(f"/tournaments/{season.id}/pairings")
+        assert response.request.path == f"/tournaments/{season.id}/rounds/2"
+
+    def test_opens_the_latest_completed_round_when_nothing_is_in_progress(self, league):
+        t = league.tournament(rounds=5)
+        a, b = league.team(t, "Alpha"), league.team(t, "Bravo")
+        league.pair(t, 1, [(a, b)])
+        league.finish_round(t, 1)
+        assert league.get(f"/tournaments/{t.id}/pairings").request.path == f"/tournaments/{t.id}/rounds/1"
+
+    def test_opens_round_1_before_anything_is_paired(self, league):
+        t = league.tournament()
+        assert league.get(f"/tournaments/{t.id}/pairings").request.path == f"/tournaments/{t.id}/rounds/1"
+
+    def test_round_page_switches_between_rounds(self, league, season):
+        page = page_text(league.get(f"/tournaments/{season.id}/rounds/2"))
+        assert f'<a href="/tournaments/{season.id}/rounds/1">1</a> (complete)' in page
+        assert "<b>2</b> (paired)" in page
+        assert f'<a href="/tournaments/{season.id}/rounds/5">5</a>' in page
+
+
+class TestStandingsTabs:
+    def test_standings_open_on_the_team_tab(self, league, season):
+        response = league.get(f"/tournaments/{season.id}/standings")
+        assert response.request.path == f"/tournaments/{season.id}/standings/team"
+        page = page_text(response)
+        assert "<b>Team</b>" in page and "Team standings" in page
+        assert f'href="/tournaments/{season.id}/standings/individual"' in page
+        assert f'href="/tournaments/{season.id}/standings/grand-prix"' in page
         for team in season.teams:
             assert f"/teams/{team.id}/history" in page
 
 
 class TestWallchartPage:
     def test_tiebreak_column_and_sort_links(self, league, season):
-        page = page_text(league.get(f"/tournaments/{season.id}"))
+        url = f"/tournaments/{season.id}/standings/team"
+        page = page_text(league.get(url))
         assert "<th>Tiebreak</th>" in page and "Sort ties by tiebreak" in page
-        page = page_text(league.get(f"/tournaments/{season.id}?sort=tiebreaks"))
+        page = page_text(league.get(f"{url}?sort=tiebreaks"))
         assert "Sort ties by rating" in page
         # Anything else falls back to the rating sort.
-        assert "Sort ties by tiebreak" in page_text(league.get(f"/tournaments/{season.id}?sort=nonsense"))
+        assert "Sort ties by tiebreak" in page_text(league.get(f"{url}?sort=nonsense"))
 
     def test_standings_page_shows_the_wallchart(self, league, season):
-        page = page_text(league.get(f"/tournaments/{season.id}"))
+        page = page_text(league.get(f"/tournaments/{season.id}/standings/team"))
         assert all(f"<th>R{n}</th>" in page for n in range(1, season.num_rounds + 1))
         assert "<b>W</b> 2.5-1.5" in page and "<b>L</b> 1.5-2.5" in page
         assert "H vs #" in page and "A vs #" in page
@@ -137,7 +209,7 @@ class TestTeamPages:
         team = league.team_named(season, "Bravo 1")
         page = page_text(league.get(f"/tournaments/{season.id}/teams/{team.id}/roster"))
         assert f"/teams/{team.id}/history" in page and f"/teams/{team.id}/edit" in page
-        assert f'href="/tournaments/{season.id}"' in page
+        assert f'href="/tournaments/{season.id}/teams"' in page
         assert "Bravo Sub (Substitute)" in page
 
     def test_history_shows_each_round(self, league, season):
@@ -166,12 +238,87 @@ class TestRoundPage:
         assert flashed(league.round_action(season, 2, "explode"), "Unknown round action.")
 
 
-class TestBoardsPage:
-    def test_lists_players_by_board(self, league, season):
-        page = page_text(league.get(f"/tournaments/{season.id}/boards"))
-        assert all(f"<h2>Board {b}</h2>" in page for b in range(1, 5))
+class TestTeamsPage:
+    def test_lists_teams_in_seed_order_with_their_byes(self, league, season):
+        page = page_text(league.get(f"/tournaments/{season.id}/teams"))
+        assert "Teams and byes" in page and "Add team" in page
+        assert "R4 half" in page                     # Alpha's requested bye
+        for team in season.teams:
+            assert f"/teams/{team.id}/roster" in page and f"/teams/{team.id}/edit" in page
+
+    def test_adding_a_team_returns_to_the_teams_page(self, league):
+        t = league.tournament()
+        response = league.post_team(t, "Golf")
+        assert response.request.path == f"/tournaments/{t.id}/teams"
+        assert flashed(response, "Added Golf 1 with 4 core players.")
+
+
+class TestIndividualStandings:
+    def url(self, t, board=None):
+        return f"/tournaments/{t.id}/standings/individual" + (f"?board={board}" if board else "")
+
+    def test_one_board_at_a_time_with_a_board_switcher(self, league, season):
+        page = page_text(league.get(self.url(season)))
+        assert "Board 1 standings" in page and "<b>1</b>" in page
+        assert all(f'href="{self.url(season, b)}"' in page for b in (2, 3, 4))
         assert "Player 1" in page
+        page = page_text(league.get(self.url(season, 3)))
+        assert "Board 3 standings" in page and "Player 3" in page
+
+    def test_a_player_is_listed_on_their_highest_numbered_board(self, league):
+        t = league.tournament()
+        a, b = league.team(t, "Alpha"), league.team(t, "Bravo")
+        league.pair(t, 1, [(a, b)])
+        league.finish_round(t, 1)
+        league.pair(t, 2, [(b, a)])
+        match = league.match_of(t, 2, a)
+        away = [p.id for p in a.core_players]
+        away[0], away[3] = away[3], away[0]          # Alpha's board-1 player moves to board 4
+        league.lineup(match, ["0-1"] * 4, away=away)
+        board_1 = page_text(league.get(self.url(t, 1)))
+        board_4 = page_text(league.get(self.url(t, 4)))
+        assert "Alpha 1 B1" not in board_1 and "Alpha 1 B1" in board_4
+
+    def test_unknown_board_shows_board_1(self, league, season):
+        assert "Board 1 standings" in page_text(league.get(self.url(season, 9)))
 
     def test_empty_tournament_shows_no_games(self, league):
         t = league.tournament()
-        assert page_text(league.get(f"/tournaments/{t.id}/boards")).count("No games yet.") == 4
+        assert "No games yet." in page_text(league.get(self.url(t, 2)))
+
+
+class TestQueryCounts:
+    """Pages load their data in a fixed number of queries, however many teams,
+    players and rounds there are (no query per team or per game)."""
+
+    @staticmethod
+    def count_queries(league, url):
+        from sqlalchemy import event
+
+        from app import db
+        counter = {"n": 0}
+
+        def count(*_):
+            counter["n"] += 1
+
+        db.session.expire_all()                     # count from a cold start every time
+        event.listen(db.engine, "before_cursor_execute", count)
+        try:
+            assert league.get(url).status_code == 200
+        finally:
+            event.remove(db.engine, "before_cursor_execute", count)
+        return counter["n"]
+
+    @pytest.mark.parametrize("page, budget", [
+        ("", 8), ("/standings/team", 10), ("/standings/individual", 5), ("/standings/grand-prix", 6),
+        ("/teams", 15), ("/rounds/2", 25),
+    ])
+    def test_page_stays_within_its_query_budget(self, league, season, page, budget):
+        assert self.count_queries(league, f"/tournaments/{season.id}{page}") <= budget
+
+    def test_more_teams_do_not_mean_more_queries(self, league, season):
+        url = f"/tournaments/{season.id}/standings/team"
+        before = self.count_queries(league, url)
+        for school in ("Golf", "Hotel", "India", "Juliet"):
+            league.post_team(season, school)
+        assert self.count_queries(league, url) == before

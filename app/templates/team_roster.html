@@ -1,38 +1,40 @@
 {% extends "base.html" %}
 {% block content %}
-<p><a href="{{ url_for('main.tournament', tournament_id=t.id) }}">&larr; {{ t.name }}</a></p>
+<p><a href="{{ url_for('main.teams', tournament_id=t.id) }}">&larr; {{ t.name }}: teams and byes</a></p>
 <h1>{{ roster.team_name }} roster</h1>
 {% if team.joined_round > 1 %}
 <p>Joined late, in round {{ team.joined_round }}.</p>
 {% endif %}
 <p><a href="{{ url_for('main.team_history', tournament_id=t.id, team_id=roster.team_id) }}">Round-by-round history</a></p>
 <p><a href="{{ url_for('main.edit_team', tournament_id=t.id, team_id=roster.team_id) }}">Edit team and roster</a></p>
-<h2>Round bye requests</h2>
-<p>Request a half-point or zero-point bye for a round before its team pairings are assigned. Up to three half-point byes are allowed per team, including any late-join byes. Any bye in the current or a future round can be removed; byes in completed rounds are changed on that round's page.</p>
-{% for round in bye_rounds %}
-<form method="post" action="{{ url_for('main.update_team_bye', tournament_id=t.id, team_id=roster.team_id) }}">
-  <input type="hidden" name="round_number" value="{{ round.number }}">
-  <label>
-    Round {{ round.number }}
-    {% if round.late_join %}
-    {{ round.bye_type|capitalize }}-point bye (late join)
-    {% elif round.editable %}
-    <select name="bye_type">
-      <option value="" {% if not round.bye_type %}selected{% endif %}>No bye requested</option>
-      <option value="half" {% if round.bye_type == 'half' %}selected{% endif %}>Half-point bye</option>
-      <option value="zero" {% if round.bye_type == 'zero' %}selected{% endif %}>Zero-point bye</option>
-    </select>
-    <button type="submit">Save</button>
-    {% else %}
-    Pairings assigned{% if round.bye_type %}; {{ round.bye_type }}-point bye{% endif %}
-    {% if round.removable %}
-    <input type="hidden" name="bye_type" value="">
-    <button type="submit">Remove bye</button>
-    {% endif %}
-    {% endif %}
-  </label>
-</form>
-{% endfor %}
+<h2>Byes</h2>
+<p>Give, change or remove a bye in any round, including rounds already played. Up to {{ max_half_byes }} half-point byes are allowed per team, including late-join byes; a further half-point bye is saved as a zero-point bye.
+A team playing at a table in a round can't also have a bye there: take it off the table on that round's page first.</p>
+<table border="1" cellpadding="4">
+  <tr><th>Round</th><th>Bye</th></tr>
+  {% for round in bye_rounds %}
+  <tr>
+    <td>{{ round.number }}</td>
+    <td>
+      {% if round.table %}
+      Plays at <a href="{{ url_for('main.round_page', tournament_id=t.id, number=round.number) }}">table {{ round.table }}</a>
+      {% else %}
+      <form method="post" action="{{ url_for('main.update_team_bye', tournament_id=t.id, team_id=roster.team_id) }}">
+        <input type="hidden" name="round_number" value="{{ round.number }}">
+        <select name="bye_type" aria-label="Round {{ round.number }} bye">
+          <option value="" {% if not round.bye_type %}selected{% endif %}>No bye</option>
+          {% for value, label in [('full', 'Full-point bye'), ('half', 'Half-point bye'), ('zero', 'Zero-point bye')] %}
+          <option value="{{ value }}" {% if round.bye_type == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit">Save</button>
+        {% if round.late_join %}(late join){% endif %}
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
 <h2>Players</h2>
 <ol>
   {% for player in roster.players %}

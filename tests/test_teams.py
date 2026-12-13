@@ -111,8 +111,8 @@ class TestAddTeamAtStart:
     def test_new_team_shows_in_standings(self, league):
         t = league.tournament()
         league.post_team(t, "Lincoln")
-        page = page_text(league.get(f"/tournaments/{t.id}"))
-        assert "Lincoln 1" in page
+        assert "Lincoln 1" in page_text(league.get(f"/tournaments/{t.id}/standings/team"))
+        assert "Lincoln 1" in page_text(league.get(f"/tournaments/{t.id}/teams"))
 
     def test_all_teams_added_before_round_1_are_paired_in_round_1(self, league):
         t = league.tournament()
@@ -192,7 +192,7 @@ class TestAddTeamMidTournament:
 
     def test_add_team_form_explains_the_late_entry(self, league, underway):
         t, _ = underway
-        page = page_text(league.get(f"/tournaments/{t.id}"))
+        page = page_text(league.get(f"/tournaments/{t.id}/teams"))
         assert "a team added now joins in round 3" in page
         assert 'name="bye_round_2"' not in page and 'name="bye_round_3"' in page
 
@@ -203,7 +203,7 @@ class TestAddTeamMidTournament:
         response = league.post_team(t, "Charlie")
         assert flashed(response, "Every round has already been paired")
         assert Team.query.count() == 2
-        assert "no more teams can join" in page_text(league.get(f"/tournaments/{t.id}"))
+        assert "no more teams can join" in page_text(league.get(f"/tournaments/{t.id}/teams"))
 
 
 # ---------------------------------------------------------------------------

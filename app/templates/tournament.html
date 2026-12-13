@@ -1,122 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
+<p><a href="{{ url_for('main.index') }}">&larr; All tournaments</a></p>
 <h1>{{ t.name }}</h1>
-<p><a href="{{ url_for('main.boards', tournament_id=t.id) }}">Individual board standings</a> &middot; <a href="{{ url_for('main.grand_prix', tournament_id=t.id) }}">Individual grand prix</a></p>
-
-<h2>Team standings</h2>
-<p>Wallchart: teams in standings order, with each round's opponent (by line number), side (H = home, A = away) and result (W/D/L, game points for&ndash;against).
-Teams are ranked by match points; the rank is the row, so it can change as results come in.
-Teams on equal match points are ordered by
-{% if sort == 'tiebreaks' %}tiebreak, then rating. <a href="{{ url_for('main.tournament', tournament_id=t.id) }}">Sort ties by rating</a>
-{% else %}rating. <a href="{{ url_for('main.tournament', tournament_id=t.id, sort='tiebreaks') }}">Sort ties by tiebreak</a>{% endif %}.
-Tiebreak = for each match, your game points &times; the opponent's current match points (byes add 0).</p>
-<table border="1" cellpadding="4">
-  <tr>
-    <th>Line</th><th>Rank</th><th>Team</th><th>Rating</th><th>Played</th><th>Byes</th><th>MP</th><th>GP</th><th>Tiebreak</th>
-    {% for n in range(1, t.num_rounds + 1) %}<th>R{{ n }}</th>{% endfor %}
-  </tr>
-  {% for r in standings %}
-  <tr>
-    <td>{{ r.line }}</td>
-    <td>{{ r.rank }}</td>
-    <td><a href="{{ url_for('main.team_history', tournament_id=t.id, team_id=r.team.id) }}">{{ r.team.name }}</a></td>
-    <td>{{ '%.1f'|format(r.team.avg_rating) }}</td>
-    <td>{{ r.played }}</td><td>{{ r.byes }}</td>
-    <td>{{ '%g'|format(r.mp) }}</td><td>{{ '%g'|format(r.gp) }}</td><td>{{ '%g'|format(r.tb) }}</td>
-    {% for c in r.rounds %}
-    {% if c is none %}<td></td>
-    {% elif c.kind == 'bye' %}<td style="white-space: nowrap">{{ c.bye_type|capitalize }} bye (+{{ '%g'|format(c.points) }})</td>
-    {% else %}<td style="white-space: nowrap" title="{{ 'Home' if c.side == 'H' else 'Away' }} vs {{ c.opponent.name }}">
-      {% if c.result %}<b>{{ c.result }}</b> {{ c.score }}{% else %}<i>not played</i>{% endif %}<br>
-      {{ c.side }} vs #{{ c.line }} {{ c.opponent.name }}
-    </td>
-    {% endif %}
-    {% endfor %}
-  </tr>
-  {% else %}
-  <tr><td colspan="{{ 9 + t.num_rounds }}">No teams yet.</td></tr>
-  {% endfor %}
-</table>
-
-<h2>Add team</h2>
-{% if join_round > t.num_rounds %}
-<p>Every round has been paired, so no more teams can join.</p>
-{% else %}
-{% if late_byes %}
-<p><b>Late entry:</b> a team added now joins in round {{ join_round }}.
-  {% if join_round == 2 %}Round 1 is{% else %}Rounds 1&ndash;{{ join_round - 1 }} are{% endif %} recorded as late-join byes:
-  {% for n, bye_type in late_byes %}round {{ n }} {{ bye_type }}-point{{ ", " if not loop.last else "." }}{% endfor %}
-  Late-join half-point byes count toward the {{ max_half_byes }} half-point bye limit.</p>
-{% endif %}
-<form method="post" action="{{ url_for('main.add_team', tournament_id=t.id) }}">
-    <label>School <input name="school" list="schools" required></label>
-    <datalist id="schools">{% for s in schools %}<option value="{{ s.name }}">{% endfor %}</datalist>
-    <fieldset>
-        <legend>Core Players (listed in board order, strongest first)</legend>
-        <p>
-            Paste the 4 core players from Google Sheets (Name, Lichess username, Rating; a leading board-number column and a header row are fine), then click <b>Fill players</b>.<br>
-            <textarea id="core-paste" rows="4" cols="70" placeholder="Paste rows from Google Sheets here"></textarea><br>
-            <button type="button" id="core-paste-fill">Fill players</button>
-            <span id="core-paste-status"></span>
-        </p>
-        <table>
-            <thead>
-                <tr><th>Board</th><th>Name</th><th>Lichess Username</th><th>Rating</th></tr>
-            </thead>
-            <tbody id="core-rows">
-                {% for board in range(1, 5) %}
-                <tr>
-                    <td>{{  board  }}</td>
-                    <td><input name="name" required></td>
-                    <td><input name ="lichess_username" required></td>
-                    <td><input name = "rating"></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </fieldset>
-    <fieldset>
-        <legend>Requested byes</legend>
-        {% if half_byes_left > 0 %}
-        <p>Request up to {{ half_byes_left }} half-point bye{{ 's' if half_byes_left != 1 }}{% if late_byes %} (after late-join byes){% endif %}, or choose zero-point byes.</p>
-        {% else %}
-        <p>This team has used its half-point byes as late-join byes; only zero-point byes can be requested.</p>
-        {% endif %}
-        {% for round_number in range(join_round, t.num_rounds + 1) %}
-        <label>
-            Round {{ round_number }}
-            <select name="bye_round_{{ round_number }}">
-                <option value="">No request</option>
-                <option value="half">Half-point bye</option>
-                <option value="zero">Zero-point bye</option>
-            </select>
-        </label>
-        {% endfor %}
-    </fieldset>
-    <button>Add team</button>
-</form>
-{% endif %}
-
-<p>{% for n in range(1, t.num_rounds + 1) %}<a href="{{ url_for('main.round_page', tournament_id=t.id, number=n) }}">Round {{ n }}</a> {% endfor %}</p>
-<script>
-  document.getElementById("core-paste-fill")?.addEventListener("click", () => {
-    const header = /^(board|name|username|lichess( username)?|rating)$/i;
-    const rows = document.getElementById("core-paste").value.split(/\r?\n/)
-      .map((line) => line.split("\t").map((cell) => cell.trim()))
-      .filter((cells) => cells.some((c) => c) && !cells.some((c) => header.test(c)))
-      .map((cells) => (cells.length >= 4 && /^\d+$/.test(cells[0]) ? cells.slice(1) : cells));
-    const inputs = [...document.querySelectorAll("#core-rows tr")].map((tr) => tr.querySelectorAll("input"));
-    inputs.forEach(([name, username, rating], i) => {
-      const [n = "", u = "", r = ""] = rows[i] || [];
-      name.value = n;
-      username.value = u;
-      rating.value = /^\d+$/.test(r) ? r : "";
-    });
-    const notes = [];
-    if (rows.length > inputs.length) notes.push(`only the first ${inputs.length} rows were used`);
-    if (rows.some((cells) => cells[2] && !/^\d+$/.test(cells[2]))) notes.push("non-numeric ratings were left blank");
-    document.getElementById("core-paste-status").textContent =
-      `Filled ${Math.min(rows.length, inputs.length)} of ${inputs.length} players` + (notes.length ? ` (${notes.join("; ")}).` : ".");
-  });
-</script>
+<p>{{ t.teams|length }} teams &middot; {{ t.num_rounds }} rounds &middot;
+{% if current_round > t.num_rounds %}every round is complete{% else %}current round: {{ current_round }}{% endif %}</p>
+<ul>
+  <li><a href="{{ url_for('main.settings', tournament_id=t.id) }}">Tournament settings</a> &mdash; name and number of rounds</li>
+  <li><a href="{{ url_for('main.pairings', tournament_id=t.id) }}">Pairings</a> &mdash; pair rounds, enter lineups and results, correct earlier rounds</li>
+  <li><a href="{{ url_for('main.standings', tournament_id=t.id) }}">Standings</a> &mdash; team, individual and grand prix</li>
+  <li><a href="{{ url_for('main.teams', tournament_id=t.id) }}">Teams and byes</a> &mdash; add teams, edit rosters, request or change byes</li>
+</ul>
 {% endblock %}

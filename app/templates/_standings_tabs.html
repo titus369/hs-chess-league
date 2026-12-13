@@ -1,0 +1,7 @@
+<p><a href="{{ url_for('main.tournament', tournament_id=t.id) }}">&larr; {{ t.name }}</a></p>
+<h1>Standings</h1>
+<p>
+  {% for key, label, endpoint in [('team', 'Team', 'main.standings_team'), ('individual', 'Individual', 'main.standings_individual'), ('grand_prix', 'Grand prix', 'main.standings_grand_prix')] %}
+  {% if tab == key %}<b>{{ label }}</b>{% else %}<a href="{{ url_for(endpoint, tournament_id=t.id) }}">{{ label }}</a>{% endif %}{{ " | " if not loop.last }}
+  {% endfor %}
+</p>
