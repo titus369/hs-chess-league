@@ -2,6 +2,7 @@
 {% block content %}
 <h1>New tournament</h1>
 <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Name <input name="name" required></label>
   <label>Rounds <input name="num_rounds" type="number" min="1" value="7"></label>
   <button>Create</button>

@@ -3,12 +3,16 @@ import sqlite3
 from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import Flask
+from flask import Flask, render_template
 from flask_sqlalchemy import SQLAlchemy
+from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
 db = SQLAlchemy()
+# Every POST must carry the form's csrf_token, so another website can't submit
+# league forms through the director's browser.
+csrf = CSRFProtect()
 
 def _migrate_match_team_columns(engine):
     if engine.dialect.name != "sqlite":
@@ -112,6 +116,9 @@ def create_app(test_config=None):
     app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///league.db"
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY")
+    # Tokens last for the browser session instead of 1 hour, so a page left
+    # open during a match night can still be saved.
+    app.config["WTF_CSRF_TIME_LIMIT"] = None
     if test_config:
         app.config.update(test_config)
     if not app.config["SECRET_KEY"]:
@@ -119,6 +126,11 @@ def create_app(test_config=None):
 
     os.makedirs(app.instance_path, exist_ok = True)
     db.init_app(app)
+    csrf.init_app(app)
+
+    @app.errorhandler(CSRFError)
+    def csrf_error(error):
+        return render_template("csrf_error.html"), 400
 
     from . import models  # noqa: F401  (registers the models with SQLAlchemy)
     from .routes import bp

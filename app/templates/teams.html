@@ -36,6 +36,7 @@ Open a team to edit its roster or to add, change or remove its byes in any round
   Late-join half-point byes count toward the {{ max_half_byes }} half-point bye limit.</p>
 {% endif %}
 <form method="post" action="{{ url_for('main.add_team', tournament_id=t.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>School <input name="school" list="schools" required></label>
     <datalist id="schools">{% for s in schools %}<option value="{{ s.name }}">{% endfor %}</datalist>
     <fieldset>

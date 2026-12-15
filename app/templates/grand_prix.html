@@ -13,6 +13,7 @@ Players are matched to the league by Lichess username.</p>
 <h3>Add an arena</h3>
 <p>Adding an arena that's already listed re-imports it and replaces its earlier results.</p>
 <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="add">
   <label>Date <input id="event_date" name="event_date" type="date" value="{{ today.isoformat() }}" required></label>
   <label>Scoring
@@ -60,6 +61,7 @@ Players are matched to the league by Lichess username.</p>
     <td>{{ e.results|length }}</td>
     <td>
       <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="remove">
         <input type="hidden" name="event_id" value="{{ e.id }}">
         <button type="submit">Remove</button>

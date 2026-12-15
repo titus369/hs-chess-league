@@ -21,6 +21,7 @@ When you add or change a feature, add tests for it in the matching file:
     test_lineups.py    lineups, results, forfeits and pasted substitutes
     test_pages.py      every page renders; navigation and 404s
     test_grand_prix.py Lichess arena scoring, imports and grand prix standings
+    test_security.py   CSRF tokens on every form
 """
 import pytest
 from helpers import flashed, flashes
@@ -37,6 +38,8 @@ def app():
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite://",
         "SECRET_KEY": "test",
+        # Most tests post forms without a token; test_security.py turns it back on.
+        "WTF_CSRF_ENABLED": False,
     })
     with app.app_context():
         yield app

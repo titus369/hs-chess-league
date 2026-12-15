@@ -3,6 +3,7 @@
 <h1>Edit {{ team.name }} and roster</h1>
 
 <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>
     School
     <input name="school" value="{{ team.school.name }}">

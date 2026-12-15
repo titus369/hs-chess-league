@@ -14,11 +14,13 @@
 {% if not matches %}
 <p>This round hasn't been set up yet. Creating it adds match shells with 4 empty boards. Assign teams and then choose each team's players from its roster.</p>
 <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="create">
   <label>Number of tables <input name="num_tables" type="number" min="1" required></label>
   <button{% if pairing_block or locked %} disabled{% endif %}>Create round {{ number }}</button>
 </form>
 <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="generate">
   <button{% if pairing_block or locked %} disabled{% endif %}>Generate suggested pairings</button>
 </form>
@@ -34,11 +36,13 @@
 {% else %}
 <p>Teams are listed by pairing number. Home has White on boards 1 and 3. Leave a table's boxes empty until you know the teams.</p>
 <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="resize">
   <label>Number of tables <input name="num_tables" type="number" min="1" value="{{ matches|length }}" required></label>
   <button{% if locked %} disabled{% endif %}>Update table count</button>
 </form>
 <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="save">
   <h2>Tables</h2>
   <table border="1" cellpadding="4">
@@ -94,10 +98,12 @@
   <button{% if pairing_block or locked %} disabled{% endif %}>Save pairings</button>
 </form>
 <form method="post"{% if (matches|selectattr('home_team_id')|list) or (matches|selectattr('away_team_id')|list) %} onsubmit="return confirm('Replace the current team pairings with newly generated suggestions? Byes you entered by hand are kept only if they were requested.');"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="generate">
   <button{% if pairing_block or locked %} disabled{% endif %} type="submit">Generate suggested pairings</button>
 </form>
 <form method="post" onsubmit="return confirm('Clear this round’s team pairings, lineups, and results? Requested and late-join byes will be kept.');">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="clear">
   <button type="submit"{% if locked %} disabled{% endif %}>Clear this round</button>
 </form>
@@ -106,6 +112,7 @@
 {% if unplaced_seeds|length >= 2 %}
 <p>Pair two teams that aren't at a table yet (for example, two teams with byes). This adds a new table and removes their byes for this round; tables already in progress are not changed.</p>
 <form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="add_match">
   {% for side in ('home', 'away') %}
   <label>{{ side|title }}
@@ -145,6 +152,7 @@
 <h3>Table {{ m.table_number }}{% if m.home_team and m.away_team %}: {{ team_label.get(m.home_team_id, m.home_team.name) }} vs {{ team_label.get(m.away_team_id, m.away_team.name) }}{% endif %}</h3>
 {% if m.home_team and m.away_team %}
 <form method="post" class="lineup-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="lineup">
   <input type="hidden" name="match_id" value="{{ m.id }}">
   <p>

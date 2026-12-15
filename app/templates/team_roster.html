@@ -20,6 +20,7 @@ A team playing at a table in a round can't also have a bye there: take it off th
       Plays at <a href="{{ url_for('main.round_page', tournament_id=t.id, number=round.number) }}">table {{ round.table }}</a>
       {% else %}
       <form method="post" action="{{ url_for('main.update_team_bye', tournament_id=t.id, team_id=roster.team_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="round_number" value="{{ round.number }}">
         <select name="bye_type" aria-label="Round {{ round.number }} bye">
           <option value="" {% if not round.bye_type %}selected{% endif %}>No bye</option>
@@ -48,6 +49,7 @@ A team playing at a table in a round can't also have a bye there: take it off th
     <form method="post" style="display:inline"
           action="{{ url_for('main.remove_roster_player', tournament_id=t.id, team_id=roster.team_id, player_id=player.player_id) }}"
           onsubmit='return confirm({{ ("Remove " ~ player.name ~ " from " ~ roster.team_name ~ "?")|tojson }});'>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit">Remove from roster</button>
     </form>
     {% endif %}
