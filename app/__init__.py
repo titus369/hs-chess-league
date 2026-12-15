@@ -119,6 +119,8 @@ def create_app(test_config=None):
     # Tokens last for the browser session instead of 1 hour, so a page left
     # open during a match night can still be saved.
     app.config["WTF_CSRF_TIME_LIMIT"] = None
+    # No league form comes close to 1 MB; larger requests are refused (413).
+    app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
     if test_config:
         app.config.update(test_config)
     if not app.config["SECRET_KEY"]:
@@ -131,6 +133,11 @@ def create_app(test_config=None):
     @app.errorhandler(CSRFError)
     def csrf_error(error):
         return render_template("csrf_error.html"), 400
+
+    @app.errorhandler(500)
+    def server_error(error):
+        # Flask has already logged the full error to the terminal.
+        return render_template("error.html"), 500
 
     from . import models  # noqa: F401  (registers the models with SQLAlchemy)
     from .routes import bp

@@ -6,7 +6,7 @@ with .get), so this module has no web code and can be tested directly.
 from sqlalchemy import func
 
 from . import db
-from .forms import to_id, to_int_or_none
+from .forms import check_player, is_number, to_id, to_rating
 from .models import BOARDS, Player, RosterEntry
 from .pairings import PairingError, get_round, later_rounds_note
 
@@ -33,10 +33,7 @@ def add_pasted_substitute(team, game, side, form):
     where = f"{side.title()} board {game.board}"
     if not name or not username:
         raise PairingError(f"{where}: a new substitute needs a name and Lichess username.")
-    try:
-        rating = to_int_or_none(raw_rating)
-    except ValueError:
-        raise PairingError(f"{where}: rating '{raw_rating}' isn't a number.") from None
+    rating = to_rating(raw_rating, f"{where}: ")
 
     player = Player.query.filter(
         Player.tournament_id == team.tournament_id,
@@ -56,6 +53,7 @@ def add_pasted_substitute(team, game, side, form):
                 f"{where}: {player.name} is core on {core_team.name} and can't join the lower team {team.name}."
             )
     else:
+        check_player(name, username, f"{where}: ")
         player = Player(
             tournament_id=team.tournament_id,
             school_id=team.school_id,
@@ -101,10 +99,10 @@ def save_match_lineup(match, form):
             if raw_player_id == "new" and present is not False:
                 player_id = add_pasted_substitute(team, game, side, form)
                 roster_players[side][player_id] = db.session.get(Player, player_id)
-            elif raw_player_id and not raw_player_id.isdigit() and raw_player_id != "new":
+            elif raw_player_id and not is_number(raw_player_id) and raw_player_id != "new":
                 raise PairingError("Choose a valid roster player for each board.")
             else:
-                player_id = int(raw_player_id) if raw_player_id.isdigit() else None
+                player_id = to_id(raw_player_id)
 
             if present is False:
                 # This side forfeited: nobody played for it on this board.

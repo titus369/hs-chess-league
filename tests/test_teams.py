@@ -4,6 +4,7 @@ import pytest
 from helpers import flashed, flashes, page_text
 from sqlalchemy.exc import IntegrityError
 
+from app import db
 from app.models import Player, School, Team
 from app.standings import board_standings, team_standings
 
@@ -96,8 +97,8 @@ class TestAddTeamAtStart:
         ({"school": "  "}, "Enter a school name."),
         ({"names": ["A", "B", "C", ""]}, "Enter a name and Lichess username for all 4 core players."),
         ({"usernames": ["a", "b", "", "d"]}, "Enter a name and Lichess username for all 4 core players."),
-        ({"ratings": ["1500", "abc", "", ""]}, "Ratings must be numbers, or left blank."),
-        ({"ratings": ["1500", "-5", "", ""]}, "Ratings must be numbers, or left blank."),
+        ({"ratings": ["1500", "abc", "", ""]}, "Ratings must be whole numbers from 0 to 3500, or left blank."),
+        ({"ratings": ["1500", "-5", "", ""]}, "Ratings must be whole numbers from 0 to 3500, or left blank."),
         ({"byes": {1: "half", 2: "half", 3: "half", 4: "half"}}, "at most 3 half-point byes"),
         ({"byes": {1: "full"}}, "Invalid bye request for round 1."),
     ])
@@ -340,7 +341,7 @@ class TestAddPlayersMidTournament:
 
     @pytest.mark.parametrize("new, message", [
         ([{"name": "No Username"}], "Every new player needs a name and Lichess username"),
-        ([{"name": "Bad", "username": "bad", "rating": "high"}], "Ratings must be numbers, or left blank."),
+        ([{"name": "Bad", "username": "bad", "rating": "high"}], "Ratings must be whole numbers from 0 to 3500, or left blank."),
         ([{"player_id": "abc", "name": "x", "username": "x"}], "Choose a valid existing player."),
         ([{"player_id": 99999, "name": "x", "username": "x"}], "Choose an existing player from this school's roster"),
     ])
@@ -382,3 +383,102 @@ class TestAddPlayersMidTournament:
         t, la, lb, ra, rb = midseason
         response = edit(league, lb, school="Roosevelt")
         assert response.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Limits on typed values: ratings, names and Lichess usernames
+# ---------------------------------------------------------------------------
+
+class TestInputLimits:
+    RATING_ERROR = "Ratings must be whole numbers from 0 to 3500, or left blank."
+    USERNAME_ERROR = "Lichess usernames are 2 to 30 letters, numbers, _ or -."
+
+    @pytest.mark.parametrize("ratings, message", [
+        (["3501", "", "", ""], RATING_ERROR),
+        (["99999999999999999999", "", "", ""], RATING_ERROR),
+        (["²", "", "", ""], RATING_ERROR),
+        (None, None),
+    ])
+    def test_ratings_from_0_to_3500(self, league, ratings, message):
+        t = league.tournament()
+        response = league.post_team(t, "Lincoln", ratings=ratings or ["3500", "0", "", "100"])
+        if message:
+            assert flashed(response, message), flashes(response)
+            assert Team.query.count() == 0
+        else:
+            assert [p.rating for p in Team.query.one().core_players] == [3500, 0, None, 100]
+
+    @pytest.mark.parametrize("username", ["has space", "a", "x" * 31, "Irondale.EWahl", "u2!!", "<b>"])
+    def test_invalid_lichess_usernames_are_rejected(self, league, username):
+        t = league.tournament()
+        response = league.post_team(t, "Lincoln", usernames=["ok_1", "ok_2", username, "ok_4"])
+        assert flashed(response, f'Board 3: Lichess username "{username}" isn\'t valid.'), flashes(response)
+        assert flashed(response, self.USERNAME_ERROR)
+        assert Team.query.count() == 0 and Player.query.count() == 0
+
+    def test_valid_lichess_usernames_are_accepted(self, league):
+        t = league.tournament()
+        usernames = ["Ab", "x" * 30, "under_score", "dash-9"]
+        response = league.post_team(t, "Lincoln", usernames=usernames)
+        assert flashed(response, "Added Lincoln 1"), flashes(response)
+        assert [p.lichess_username for p in Team.query.one().core_players] == usernames
+
+    def test_long_player_and_school_names_are_rejected(self, league):
+        t = league.tournament()
+        response = league.post_team(t, "Lincoln", names=["N" * 121, "B", "C", "D"], usernames=["n1", "b2", "c3", "d4"])
+        assert flashed(response, "Board 1: Player name is too long: use at most 120 characters.")
+        response = league.post_team(t, "S" * 121)
+        assert flashed(response, "School name is too long: use at most 120 characters.")
+        assert Team.query.count() == 0
+        response = league.post_team(t, "Lincoln", names=["N" * 120, "B", "C", "D"], usernames=["n1", "b2", "c3", "d4"])
+        assert flashed(response, "Added Lincoln 1"), flashes(response)
+
+    def test_username_of_another_schools_player_is_rejected(self, league):
+        t = league.tournament()
+        league.post_team(t, "Lincoln", usernames=["shared", "l2", "l3", "l4"])
+        response = league.post_team(t, "Roosevelt", usernames=["r1", "SHARED", "r3", "r4"])
+        assert flashed(response, 'Board 2: Lichess username "SHARED" already belongs to '
+                                 "Lincoln Player 1 of Lincoln."), flashes(response)
+        assert Team.query.count() == 1
+
+    def test_username_may_repeat_within_one_school(self, league):
+        t = league.tournament()
+        league.post_team(t, "Lincoln", usernames=["shared", "l2", "l3", "l4"])
+        response = league.post_team(t, "Lincoln", usernames=["shared", "m2", "m3", "m4"])
+        assert flashed(response, "Added Lincoln 2"), flashes(response)
+
+    def test_edit_rejects_invalid_changed_username(self, league, midseason):
+        t, la, *_ = midseason
+        player = la.core_players[0]
+        response = edit(league, la, updates={player.id: {"username": "bad name"}})
+        assert flashed(response, self.USERNAME_ERROR), flashes(response)
+        assert player.lichess_username == "lincoln_1_b1"
+
+    def test_edit_rejects_another_schools_username(self, league, midseason):
+        t, la, lb, ra, rb = midseason
+        taken = ra.core_players[0].lichess_username
+        response = edit(league, la, updates={la.core_players[0].id: {"username": taken}})
+        assert flashed(response, f'Lichess username "{taken}" already belongs to Roosevelt 1 B1 of Roosevelt.')
+        response = edit(league, la, new=[{"name": "New Sub", "username": taken}])
+        assert flashed(response, "already belongs to Roosevelt 1 B1 of Roosevelt."), flashes(response)
+        assert len(la.roster) == 4
+
+    def test_edit_allows_a_username_from_the_same_school(self, league, midseason):
+        t, la, lb, *_ = midseason
+        response = edit(league, la, new=[{"name": "Twin", "username": lb.core_players[0].lichess_username}])
+        assert flashed(response, "Team and roster updated."), flashes(response)
+
+    def test_edit_rejects_high_rating(self, league, midseason):
+        t, la, *_ = midseason
+        response = edit(league, la, updates={la.core_players[0].id: {"rating": "4000"}})
+        assert flashed(response, self.RATING_ERROR)
+
+    def test_old_invalid_username_does_not_block_other_edits(self, league, midseason):
+        """Usernames saved before the check existed are only checked when changed."""
+        t, la, *_ = midseason
+        old = la.core_players[0]
+        old.lichess_username = "Irondale.EWahl"
+        db.session.commit()
+        response = edit(league, la, updates={la.core_players[1].id: {"rating": "1950"}})
+        assert flashed(response, "Team and roster updated."), flashes(response)
+        assert old.lichess_username == "Irondale.EWahl" and la.core_players[1].rating == 1950

@@ -3,6 +3,7 @@ editing a roster, and a team's round-by-round history."""
 from flask import flash, redirect, render_template, request, url_for
 
 from ..byes import byes_by_team, set_team_bye, team_bye_rows
+from ..forms import to_id
 from ..models import MAX_HALF_BYES, School
 from ..pairings import first_unpaired_round, late_join_bye_plan
 from ..rosters import roster_report, seeded_teams
@@ -70,9 +71,8 @@ def remove_roster_player_page(tournament_id, team_id, player_id):
 def update_team_bye(tournament_id, team_id):
     t = tournament_or_404(tournament_id)
     team = team_or_404(t, team_id)
-    raw_number = request.form.get("round_number", "").strip()
     with saving():
-        flash_all(set_team_bye(t, team, int(raw_number) if raw_number.isdigit() else 0,
+        flash_all(set_team_bye(t, team, to_id(request.form.get("round_number")) or 0,
                                request.form.get("bye_type", "")))
     return redirect(url_for("main.team_roster", tournament_id=t.id, team_id=team.id))
 

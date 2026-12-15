@@ -7,7 +7,7 @@ message is shown to the director.
 from sqlalchemy import or_
 
 from . import db
-from .forms import to_int_or_none
+from .forms import check_length, check_player, is_number, to_rating
 from .models import BOARDS, MAX_HALF_BYES, Bye, Game, Match, Player, RosterEntry, Round, School, Team
 from .pairings import PairingError, first_unpaired_round, get_round, late_join_bye_plan, team_bye, team_match
 from .standings import load_rounds
@@ -25,6 +25,19 @@ def get_or_create_school(name):
         db.session.add(school)
         db.session.flush()
     return school
+
+
+def check_username_school(tournament_id, school_id, username, where=""):
+    """Players of one school may share a Lichess username (one player can be on
+    two of its teams), but players of different schools may not."""
+    other = Player.query.filter(
+        Player.tournament_id == tournament_id,
+        db.func.lower(Player.lichess_username) == username.lower(),
+        Player.school_id != school_id,
+    ).first()
+    if other:
+        raise PairingError(f'{where}Lichess username "{username}" already belongs to {other.name} '
+                           f"of {other.school.name}.")
 
 
 def team_game_counts(team):
@@ -90,12 +103,14 @@ def add_team(tournament, form):
     if not (len(names) == len(lichess_names) == len(raw_ratings) == BOARDS
             and all(names) and all(lichess_names)):
         raise PairingError(f"Enter a name and Lichess username for all {BOARDS} core players.")
-    try:
-        ratings = [to_int_or_none(value) for value in raw_ratings]
-    except ValueError:
-        raise PairingError("Ratings must be numbers, or left blank.") from None
+    check_length(school_name, "School name")
+    for board, (name, username) in enumerate(zip(names, lichess_names), start=1):
+        check_player(name, username, f"Board {board}: ")
+    ratings = [to_rating(value) for value in raw_ratings]
 
     school = get_or_create_school(school_name)
+    for board, username in enumerate(lichess_names, start=1):
+        check_username_school(tournament.id, school.id, username, f"Board {board}: ")
     existing = [x.team_number for x in tournament.teams if x.school_id == school.id]
     team = Team(tournament=tournament, school=school, team_number=max(existing, default=0) + 1,
                 joined_round=join_round)
@@ -156,6 +171,7 @@ def edit_team_roster(team, form):
     school_name = form.get("school", "").strip()
     if not school_name:
         raise PairingError("Enter a school name.")
+    check_length(school_name, "School name")
     target_school = School.query.filter(
         db.func.lower(School.name) == school_name.lower()
     ).first()
@@ -188,18 +204,23 @@ def edit_team_roster(team, form):
             if not raw_player_id:
                 raise PairingError("Every new player needs a name and Lichess username, or select an existing player.")
 
-        try:
-            rating = to_int_or_none(rating_value)
-        except ValueError:
-            raise PairingError("Ratings must be numbers, or left blank.") from None
+        rating = to_rating(rating_value)
 
         entry = existing_entries.get(key)
+        # Check typed names and usernames when they are new or changed, so an old
+        # value already saved doesn't block unrelated edits to the team.
+        typed_new = is_new and not raw_player_id
+        if typed_new or (entry and (name, username) != (entry.player.name, entry.player.lichess_username)):
+            check_player(name, username)
+        if typed_new or (entry and username.lower() != entry.player.lichess_username.lower()):
+            school_id = entry.player.school_id if entry else (target_school.id if target_school else None)
+            check_username_school(team.tournament_id, school_id, username)
         player_id = entry.player_id if entry else None
         selected_player_id = None
         selected_player = None
         if is_new:
             if raw_player_id:
-                if not raw_player_id.isdigit():
+                if not is_number(raw_player_id):
                     raise PairingError("Choose a valid existing player.")
                 selected_player_id = int(raw_player_id)
                 selected_player = next(

@@ -254,3 +254,12 @@ class TestRoundPageByes:
         assert teams[0].id not in placed and len(placed) == 4
         assert league.byes_of(teams[0]) == {1: ("half", "requested")}
         assert Bye.query.filter_by(source="odd").count() == 0
+
+
+class TestUnusualRoundNumbers:
+    @pytest.mark.parametrize("number", ["²", "x", ""])
+    def test_round_number_that_is_not_plain_digits_is_refused(self, league, three, number):
+        t, (a, *_) = three
+        response = request_bye(league, a, number, "half")
+        assert flashed(response, "Choose a valid tournament round."), flashes(response)
+        assert Bye.query.count() == 0

@@ -46,11 +46,12 @@ def _saved_byes(t, number):
 
 def _round_action(t, number, action):
     """Carry out one round-page form. Returns messages for the director."""
+    max_tables = max(len(t.teams), 1)
     if action == "create":
-        create_round(t, number, to_table_count(request.form.get("num_tables")))
+        create_round(t, number, to_table_count(request.form.get("num_tables"), max_tables))
         return [f"Round {number} created."]
     if action == "resize":
-        resize_round(t, number, to_table_count(request.form.get("num_tables")))
+        resize_round(t, number, to_table_count(request.form.get("num_tables"), max_tables))
         return [f"Round {number} table count updated."]
     if action == "lineup":
         match, notes = save_lineup(t, number, request.form.get("match_id"), request.form)

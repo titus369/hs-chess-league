@@ -487,3 +487,20 @@ class TestTeamLabel:
     def test_format(self, rating, mp, expected):
         from app.pairings import team_label
         assert team_label(1, "Minnetonka 1", rating, mp) == expected
+
+
+class TestTableCountLimit:
+    def test_tables_cannot_exceed_the_number_of_teams(self, league, four):
+        t, _ = four
+        response = league.round_action(t, 1, "create", num_tables="5")
+        assert flashed(response, "Enter at most 4 tables (one per team in the tournament).")
+        assert league.round(t, 1) is None
+        assert flashed(league.round_action(t, 1, "create", num_tables="4"), "Round 1 created.")
+        response = league.round_action(t, 1, "resize", num_tables="200000")
+        assert flashed(response, "Enter at most 4 tables")
+        assert len(league.round(t, 1).matches) == 4
+
+    def test_unusual_digits_are_not_a_table_count(self, league, four):
+        t, _ = four
+        response = league.round_action(t, 1, "create", num_tables="²")
+        assert flashed(response, "Enter a table count of at least 1.")

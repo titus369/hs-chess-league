@@ -87,8 +87,8 @@ class TestIndexAndNewTournament:
 
     @pytest.mark.parametrize("form, message", [
         ({"name": " ", "num_rounds": "7"}, "Give the tournament a name."),
-        ({"name": "X", "num_rounds": "0"}, "Rounds must be at least 1."),
-        ({"name": "X", "num_rounds": "seven"}, "Rounds must be at least 1."),
+        ({"name": "X", "num_rounds": "0"}, "Rounds must be from 1 to 30."),
+        ({"name": "X", "num_rounds": "seven"}, "Rounds must be from 1 to 30."),
     ])
     def test_invalid_tournament(self, league, form, message):
         assert flashed(league.post("/tournaments/new", form), message)
@@ -126,7 +126,7 @@ class TestSettings:
 
     @pytest.mark.parametrize("form, message", [
         ({"name": "", "num_rounds": "5"}, "Give the tournament a name."),
-        ({"name": "X", "num_rounds": "0"}, "Rounds must be at least 1."),
+        ({"name": "X", "num_rounds": "0"}, "Rounds must be from 1 to 30."),
     ])
     def test_invalid_settings(self, league, season, form, message):
         assert flashed(league.post(self.url(season), form), message)
@@ -322,3 +322,23 @@ class TestQueryCounts:
         for school in ("Golf", "Hotel", "India", "Juliet"):
             league.post_team(season, school)
         assert self.count_queries(league, url) == before
+
+
+class TestTournamentLimits:
+    def test_rounds_from_1_to_30(self, league):
+        assert flashed(league.post("/tournaments/new", {"name": "X", "num_rounds": "31"}),
+                       "Rounds must be from 1 to 30.")
+        assert Tournament.query.count() == 0
+        league.post("/tournaments/new", {"name": "X", "num_rounds": "30"})
+        assert Tournament.query.one().num_rounds == 30
+
+    def test_settings_cannot_go_past_30_rounds(self, league):
+        t = league.tournament(rounds=7)
+        response = league.post(f"/tournaments/{t.id}/settings", {"name": "X", "num_rounds": "100000"})
+        assert flashed(response, "Rounds must be from 1 to 30.")
+        assert t.num_rounds == 7
+
+    def test_tournament_name_at_most_160_characters(self, league):
+        response = league.post("/tournaments/new", {"name": "N" * 161, "num_rounds": "7"})
+        assert flashed(response, "Tournament name is too long: use at most 160 characters.")
+        assert Tournament.query.count() == 0

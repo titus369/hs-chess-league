@@ -1,5 +1,6 @@
 """Tournaments: creating one, its settings, and where it stands."""
 from . import db
+from .forms import MAX_ROUNDS, MAX_TOURNAMENT_NAME, check_length, to_id
 from .models import Round, Tournament
 from .pairings import PairingError, round_has_pairings
 from .standings import load_rounds
@@ -7,14 +8,12 @@ from .standings import load_rounds
 
 def _checked_settings(name, num_rounds):
     name = (name or "").strip()
-    try:
-        num_rounds = int(str(num_rounds).strip())
-    except ValueError:
-        num_rounds = 0
+    num_rounds = to_id(num_rounds) or 0
     if not name:
         raise PairingError("Give the tournament a name.")
-    if num_rounds < 1:
-        raise PairingError("Rounds must be at least 1.")
+    check_length(name, "Tournament name", MAX_TOURNAMENT_NAME)
+    if not 1 <= num_rounds <= MAX_ROUNDS:
+        raise PairingError(f"Rounds must be from 1 to {MAX_ROUNDS}.")
     return name, num_rounds
 
 

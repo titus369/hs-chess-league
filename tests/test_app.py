@@ -1,4 +1,6 @@
 """App factory, database setup, and the hand-written schema migration."""
+from pathlib import Path
+
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
@@ -84,3 +86,35 @@ def test_migration_skips_a_database_without_a_match_table(tmp_path):
     _migrate_match_team_columns(engine)
     assert _notnull(engine) == {}
     engine.dispose()
+
+
+class TestDebugMode:
+    def test_debug_is_off_unless_flask_debug_is_set(self, monkeypatch):
+        monkeypatch.setattr(app_package, "load_dotenv", lambda *args, **kwargs: None)
+        monkeypatch.delenv("FLASK_DEBUG", raising=False)
+        assert create_app({"SQLALCHEMY_DATABASE_URI": "sqlite://", "SECRET_KEY": "x"}).debug is False
+
+    def test_flask_debug_1_turns_it_on(self, monkeypatch):
+        monkeypatch.setattr(app_package, "load_dotenv", lambda *args, **kwargs: None)
+        monkeypatch.setenv("FLASK_DEBUG", "1")
+        assert create_app({"SQLALCHEMY_DATABASE_URI": "sqlite://", "SECRET_KEY": "x"}).debug is True
+
+    def test_run_py_does_not_force_debug(self):
+        source = (Path(__file__).resolve().parent.parent / "run.py").read_text(encoding="utf-8")
+        assert "app.run()" in source and "debug=True" not in source.replace(" ", "")
+
+
+def test_crash_shows_a_plain_message_without_code(monkeypatch):
+    monkeypatch.setattr(app_package, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.delenv("FLASK_DEBUG", raising=False)
+    crashing = create_app({"SQLALCHEMY_DATABASE_URI": "sqlite://", "SECRET_KEY": "x"})
+
+    @crashing.get("/boom")
+    def boom():
+        raise RuntimeError("secret internal detail")
+
+    response = crashing.test_client().get("/boom")
+    page = response.get_data(as_text=True)
+    assert response.status_code == 500
+    assert "Something went wrong" in page and "check whether your change appears" in page
+    assert "secret internal detail" not in page and "Traceback" not in page

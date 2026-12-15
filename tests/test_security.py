@@ -85,3 +85,10 @@ class TestEveryFormHasToken:
                 forms.append(form)
                 assert "csrf_token()" in form, f"{path.name}: form without csrf_token:\n{form[:200]}"
         assert len(forms) == 16
+
+
+class TestRequestSize:
+    def test_requests_over_1_mb_are_refused(self, client):
+        response = client.post("/tournaments/new", data={"name": "N" * (1024 * 1024 + 1), "num_rounds": "7"})
+        assert response.status_code == 413
+        assert Tournament.query.count() == 0

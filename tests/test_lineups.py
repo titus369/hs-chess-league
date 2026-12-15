@@ -280,7 +280,7 @@ class TestPastedSubstitutes:
     @pytest.mark.parametrize("name, username, rating, message", [
         ("", "nouser", "", "a new substitute needs a name and Lichess username."),
         ("No Username", "", "", "a new substitute needs a name and Lichess username."),
-        ("Bad Rating", "badrating", "strong", "rating 'strong' isn't a number."),
+        ("Bad Rating", "badrating", "strong", "Home board 4: Ratings must be whole numbers from 0 to 3500"),
     ])
     def test_incomplete_pasted_player_is_refused_and_nothing_is_saved(self, league, setup, name, username, rating, message):
         t, la, *_ = setup
@@ -300,3 +300,32 @@ class TestPastedSubstitutes:
         response = league.lineup(match, ["1-0", "1-0", "1-0", "0F-1F"], home=home, extra=extra)
         assert flashed(response, "Table 1 lineup saved."), flashes(response)
         assert Player.query.filter_by(lichess_username="ghost").count() == 0
+
+
+class TestPastedInputLimits:
+    @pytest.mark.parametrize("name, username, rating, message", [
+        ("Spaced", "has space", "", 'Home board 4: Lichess username "has space" isn\'t valid.'),
+        ("Long", "x" * 31, "", "Lichess usernames are 2 to 30 letters, numbers, _ or -."),
+        ("N" * 121, "longname", "", "Home board 4: Player name is too long: use at most 120 characters."),
+        ("High", "highrated", "4000", "Home board 4: Ratings must be whole numbers from 0 to 3500"),
+    ])
+    def test_invalid_pasted_player_is_refused(self, league, setup, name, username, rating, message):
+        t, la, *_ = setup
+        match = table(league, t, la)
+        home = [p.id for p in la.core_players[:3]] + ["new"]
+        response = league.lineup(match, ["1-0"] * 4, home=home,
+                                 extra=new_sub_fields(match.games[3], "home", name, username, rating))
+        assert flashed(response, message), flashes(response)
+        assert Player.query.count() == 16 and len(la.roster) == 4
+
+    def test_unusual_digits_in_player_ids_are_refused_without_crashing(self, league, setup):
+        t, la, *_ = setup
+        match = table(league, t, la)
+        response = league.lineup(match, ["1-0"] * 4, home=["²"] + [p.id for p in la.core_players[1:]])
+        assert response.status_code == 200
+        assert flashed(response, "Choose a valid roster player for each board."), flashes(response)
+
+    def test_unusual_digits_in_match_id_do_not_crash(self, league, setup):
+        t, *_ = setup
+        response = league.round_action(t, 1, "lineup", match_id="²")
+        assert response.status_code == 200
